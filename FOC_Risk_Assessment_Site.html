@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FlyOver Canada — Risk Assessment System</title>
+<script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --nav-w: 220px;
+    --hdr-h: 56px;
+    --sp-blue: #0078D4;
+    --sp-blue-dk: #005A9E;
+    --sp-blue-lt: #EFF6FC;
+    --green: #107C10;
+    --green-lt: #DFF6DD;
+    --amber: #C47B00;
+    --amber-lt: #FFF4CE;
+    --red: #A4262C;
+    --red-lt: #FDE7E9;
+    --gray-50: #F8F9FA;
+    --gray-100: #F3F2F1;
+    --gray-200: #EDEBE9;
+    --gray-300: #D2D0CE;
+    --gray-400: #C8C6C4;
+    --gray-600: #605E5C;
+    --gray-700: #3B3A39;
+    --gray-900: #201F1E;
+    --white: #FFFFFF;
+    --shadow-sm: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.06);
+    --shadow-md: 0 4px 12px rgba(0,0,0,.1);
+    --radius: 6px;
+    --radius-lg: 10px;
+    --font: 'DM Sans', sans-serif;
+    --mono: 'DM Mono', monospace;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body, #root { height: 100%; }
+  body { font-family: var(--font); background: var(--gray-50); color: var(--gray-900); font-size: 14px; line-height: 1.5; }
+
+  /* Layout */
+  .app-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .topbar { height: var(--hdr-h); background: var(--sp-blue); display: flex; align-items: center; padding: 0 20px; gap: 16px; flex-shrink: 0; box-shadow: var(--shadow-sm); z-index: 100; }
+  .topbar-logo { display: flex; align-items: center; gap: 10px; color: white; font-weight: 600; font-size: 15px; letter-spacing: -.01em; }
+  .topbar-logo svg { opacity: .9; }
+  .topbar-sep { width: 1px; height: 24px; background: rgba(255,255,255,.25); }
+  .topbar-title { color: rgba(255,255,255,.85); font-size: 13px; font-weight: 400; }
+  .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+  .topbar-user { display: flex; align-items: center; gap: 8px; color: white; font-size: 13px; }
+  .avatar { width: 30px; height: 30px; border-radius: 50%; background: rgba(255,255,255,.25); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: white; }
+
+  .body-wrap { display: flex; flex: 1; overflow: hidden; }
+
+  /* Sidebar */
+  .sidebar { width: var(--nav-w); background: var(--white); border-right: 1px solid var(--gray-200); display: flex; flex-direction: column; flex-shrink: 0; overflow-y: auto; }
+  .nav-section { padding: 12px 0 4px; }
+  .nav-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--gray-600); padding: 0 16px 6px; }
+  .nav-item { display: flex; align-items: center; gap: 10px; padding: 9px 16px; cursor: pointer; color: var(--gray-700); font-size: 13px; font-weight: 400; transition: background .12s, color .12s; border: none; background: none; width: 100%; text-align: left; position: relative; }
+  .nav-item:hover { background: var(--gray-100); color: var(--gray-900); }
+  .nav-item.active { background: var(--sp-blue-lt); color: var(--sp-blue); font-weight: 500; }
+  .nav-item.active::before { content: ''; position: absolute; left: 0; top: 4px; bottom: 4px; width: 3px; background: var(--sp-blue); border-radius: 0 2px 2px 0; }
+  .nav-item svg { flex-shrink: 0; }
+  .nav-badge { margin-left: auto; background: var(--red); color: white; font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 10px; min-width: 18px; text-align: center; }
+  .nav-badge.amber { background: var(--amber); }
+  .nav-badge.green { background: var(--green); }
+
+  /* Main content */
+  .main { flex: 1; overflow-y: auto; background: var(--gray-50); }
+  .page { padding: 28px 32px; max-width: 1200px; }
+  .page-hdr { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 24px; gap: 16px; }
+  .page-title { font-size: 22px; font-weight: 600; color: var(--gray-900); letter-spacing: -.02em; line-height: 1.2; }
+  .page-sub { font-size: 13px; color: var(--gray-600); margin-top: 3px; }
+
+  /* Buttons */
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: var(--radius); font-family: var(--font); font-size: 13px; font-weight: 500; cursor: pointer; transition: all .12s; border: none; }
+  .btn-primary { background: var(--sp-blue); color: white; }
+  .btn-primary:hover { background: var(--sp-blue-dk); }
+  .btn-primary:disabled { background: var(--gray-300); cursor: not-allowed; }
+  .btn-secondary { background: var(--white); color: var(--gray-700); border: 1px solid var(--gray-300); }
+  .btn-secondary:hover { background: var(--gray-100); }
+  .btn-danger { background: var(--red-lt); color: var(--red); border: 1px solid rgba(164,38,44,.2); }
+  .btn-danger:hover { background: #FADADB; }
+  .btn-sm { padding: 5px 12px; font-size: 12px; }
+  .btn-icon { padding: 8px; border-radius: var(--radius); background: none; border: none; cursor: pointer; color: var(--gray-600); transition: background .12s; }
+  .btn-icon:hover { background: var(--gray-100); }
+
+  /* Cards */
+  .card { background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+  .card-hdr { padding: 16px 20px 12px; border-bottom: 1px solid var(--gray-100); display: flex; align-items: center; justify-content: space-between; }
+  .card-title { font-size: 14px; font-weight: 600; color: var(--gray-900); }
+  .card-body { padding: 20px; }
+
+  /* Metric cards */
+  .metrics-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
+  .metric-card { background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-lg); padding: 16px 20px; }
+  .metric-label { font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--gray-600); margin-bottom: 8px; }
+  .metric-value { font-size: 28px; font-weight: 600; letter-spacing: -.03em; color: var(--gray-900); line-height: 1; }
+  .metric-sub { font-size: 12px; color: var(--gray-600); margin-top: 4px; display: flex; align-items: center; gap: 4px; }
+  .metric-card.warning { border-left: 3px solid var(--amber); }
+  .metric-card.danger { border-left: 3px solid var(--red); }
+  .metric-card.success { border-left: 3px solid var(--green); }
+  .metric-card.info { border-left: 3px solid var(--sp-blue); }
+
+  /* Status badges */
+  .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 12px; font-size: 11px; font-weight: 500; }
+  .badge-draft { background: var(--gray-100); color: var(--gray-600); }
+  .badge-review { background: #EFF6FC; color: #0078D4; }
+  .badge-ops { background: var(--amber-lt); color: var(--amber); }
+  .badge-final { background: #F3E5F5; color: #7B1FA2; }
+  .badge-approved { background: var(--green-lt); color: var(--green); }
+  .badge-returned { background: var(--red-lt); color: var(--red); }
+  .badge-high { background: var(--red-lt); color: var(--red); }
+  .badge-medium { background: var(--amber-lt); color: var(--amber); }
+  .badge-low { background: var(--green-lt); color: var(--green); }
+
+  /* Table */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--gray-600); padding: 10px 16px; background: var(--gray-50); border-bottom: 1px solid var(--gray-200); white-space: nowrap; }
+  td { padding: 12px 16px; border-bottom: 1px solid var(--gray-100); color: var(--gray-700); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--gray-50); }
+  .tr-link { cursor: pointer; }
+
+  /* Form */
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .form-grid.three { grid-template-columns: 1fr 1fr 1fr; }
+  .form-grid.full { grid-template-columns: 1fr; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field.span2 { grid-column: span 2; }
+  .field.span3 { grid-column: span 3; }
+  label { font-size: 12px; font-weight: 500; color: var(--gray-700); }
+  label span.req { color: var(--red); margin-left: 2px; }
+  input[type=text], input[type=number], select, textarea {
+    font-family: var(--font); font-size: 13px; color: var(--gray-900);
+    background: var(--white); border: 1px solid var(--gray-300);
+    border-radius: var(--radius); padding: 8px 12px;
+    transition: border-color .12s, box-shadow .12s; width: 100%;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--sp-blue); box-shadow: 0 0 0 2px rgba(0,120,212,.12); }
+  input.error, select.error, textarea.error { border-color: var(--red); }
+  textarea { resize: vertical; min-height: 80px; }
+  .field-hint { font-size: 11px; color: var(--gray-600); }
+  .field-error { font-size: 11px; color: var(--red); }
+
+  /* Risk score display */
+  .risk-calc { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: var(--radius); background: var(--gray-50); border: 1px solid var(--gray-200); margin-top: 4px; }
+  .risk-score { font-size: 28px; font-weight: 700; font-family: var(--mono); }
+  .risk-score.high { color: var(--red); }
+  .risk-score.medium { color: var(--amber); }
+  .risk-score.low { color: var(--green); }
+  .risk-formula { font-size: 12px; color: var(--gray-600); font-family: var(--mono); }
+
+  /* Approval flow visualizer */
+  .approval-flow { display: flex; align-items: center; gap: 0; }
+  .flow-step { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 1; position: relative; }
+  .flow-step::after { content: ''; position: absolute; top: 18px; left: calc(50% + 20px); right: calc(-50% + 20px); height: 2px; background: var(--gray-300); }
+  .flow-step:last-child::after { display: none; }
+  .flow-dot { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; border: 2px solid var(--gray-300); background: var(--white); color: var(--gray-400); z-index: 1; }
+  .flow-dot.done { background: var(--green); border-color: var(--green); color: white; }
+  .flow-dot.active { background: var(--sp-blue); border-color: var(--sp-blue); color: white; box-shadow: 0 0 0 4px rgba(0,120,212,.15); }
+  .flow-dot.returned { background: var(--red); border-color: var(--red); color: white; }
+  .flow-label { font-size: 11px; color: var(--gray-600); text-align: center; font-weight: 500; }
+  .flow-label.active { color: var(--sp-blue); font-weight: 600; }
+  .flow-label.done { color: var(--green); }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 0; border-bottom: 1px solid var(--gray-200); margin-bottom: 24px; }
+  .tab { padding: 10px 20px; font-size: 13px; font-weight: 500; color: var(--gray-600); cursor: pointer; border-bottom: 2px solid transparent; transition: all .12s; white-space: nowrap; }
+  .tab:hover { color: var(--gray-900); }
+  .tab.active { color: var(--sp-blue); border-bottom-color: var(--sp-blue); font-weight: 600; }
+
+  /* Alert */
+  .alert { padding: 12px 16px; border-radius: var(--radius); font-size: 13px; display: flex; gap: 10px; align-items: flex-start; margin-bottom: 16px; }
+  .alert-warn { background: var(--amber-lt); border: 1px solid rgba(196,123,0,.2); color: #5C3D00; }
+  .alert-info { background: var(--sp-blue-lt); border: 1px solid rgba(0,120,212,.2); color: #003B70; }
+  .alert-success { background: var(--green-lt); border: 1px solid rgba(16,124,16,.2); color: #054C05; }
+  .alert-danger { background: var(--red-lt); border: 1px solid rgba(164,38,44,.2); color: #5C0A0D; }
+
+  /* Section divider */
+  .section-divider { display: flex; align-items: center; gap: 12px; margin: 28px 0 20px; }
+  .section-divider-line { flex: 1; height: 1px; background: var(--gray-200); }
+  .section-divider-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--gray-600); white-space: nowrap; }
+
+  /* Filter bar */
+  .filter-bar { display: flex; gap: 10px; align-items: center; margin-bottom: 20px; flex-wrap: wrap; }
+  .filter-bar input { flex: 1; min-width: 200px; }
+  .filter-bar select { width: auto; }
+
+  /* Empty state */
+  .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 60px 20px; color: var(--gray-600); text-align: center; gap: 12px; }
+  .empty-icon { width: 48px; height: 48px; border-radius: 12px; background: var(--gray-100); display: flex; align-items: center; justify-content: center; }
+  .empty h3 { font-size: 15px; font-weight: 600; color: var(--gray-700); }
+  .empty p { font-size: 13px; max-width: 320px; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--gray-300); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--gray-400); }
+
+  /* Toast */
+  .toast-wrap { position: fixed; bottom: 24px; right: 24px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; }
+  .toast { background: var(--gray-900); color: white; padding: 12px 18px; border-radius: var(--radius-lg); font-size: 13px; box-shadow: var(--shadow-md); display: flex; align-items: center; gap: 10px; max-width: 360px; animation: slideUp .2s ease; }
+  .toast.success { background: var(--green); }
+  .toast.error { background: var(--red); }
+  @keyframes slideUp { from { transform: translateY(16px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+  /* Print / misc */
+  .text-muted { color: var(--gray-600); }
+  .text-sm { font-size: 12px; }
+  .fw-600 { font-weight: 600; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .gap-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .divider { height: 1px; background: var(--gray-100); margin: 16px 0; }
+
+  @media (max-width: 900px) {
+    .sidebar { display: none; }
+    .metrics-grid { grid-template-columns: repeat(2,1fr); }
+    .form-grid { grid-template-columns: 1fr; }
+    .form-grid.three { grid-template-columns: 1fr; }
+    .field.span2, .field.span3 { grid-column: span 1; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useCallback } = React;
+
+// ── Data ──────────────────────────────────────────────────────────────────────
+const ROLE_TABS = ['Emergency','Plaza Kiosk','21k Hangar','Retail','Cafe','24k Scanner','Flight Guide','Supervisor','Operator','Custodian','Maintenance','BOH','Brand Ambassador'];
+const HAZARD_CATS = ['Emergency','Infection','Fall from Height','Electrical','Chemical','Ergonomic','Mechanical','Noise','Fire','Communication','Slips/Trips','Impact','MSI','Temperature','Bodily Fluids','Working in Isolation','Other'];
+const PROB_OPTS = [{v:'Rare – 1',s:1},{v:'Unlikely – 2',s:2},{v:'Possible – 3',s:3},{v:'Probable – 4',s:4},{v:'Almost Certain – 5',s:5}];
+const SEV_OPTS = [{v:'Negligible – 1',s:1},{v:'Minor – 2',s:2},{v:'Serious – 3',s:3},{v:'Fatal – 4',s:4}];
+const RESIDUAL_OPTS = ['Low – 1','Low – 2','Low – 3','Medium – 4','Medium – 6','Medium – 8','High – 9','High – 12','High – 16'];
+const STATUS_FLOW = ['Draft','Under Technical Review','Under Operational Review','Under Final Review','Approved'];
+
+const SAMPLE_RECORDS = [
+  {id:1,roleTab:'Maintenance',hazardCat:'Fall from Height',hazard:'Fall while working from height (iRide)',cause:'Fall from areas over 3m from a flat surface near exposed edge during pod recovery',effect:'Loss of life; team member injury; stoppage of operations',prob:'Possible – 3',probS:3,sev:'Fatal – 4',sevS:4,riskLevel:12,riskRating:'High',controlEng:'Guard rails; hand rails; sliding doors; manual gate control',controlAdmin:'Policy – fall protection; policy – open edge; training – operator',controlPPE:'Full body harness; double tie-back lanyard; travel restraint system',residual:'Medium – 4',acceptable:'Yes',reviewDate:'2026-04-19',completedBy:'Ian Walston',status:'Under Technical Review',rev:1},
+  {id:2,roleTab:'Cafe',hazardCat:'Fire',hazard:'Candles — potential fire from exposed flame',cause:'Small tea candles used during events under supervision near combustible materials',effect:'Stoppage of operations; loss of life; team member and guest injury; damage to infrastructure',prob:'Possible – 3',probS:3,sev:'Fatal – 4',sevS:4,riskLevel:12,riskRating:'High',controlEng:'Fire suppression system; fire extinguishers; pull stations',controlAdmin:'Candles placed centrally away from fuel sources; on-site supervision; training',controlPPE:'N/A',residual:'Medium – 4',acceptable:'Yes',reviewDate:'2026-04-15',completedBy:'Ian Walston',status:'Approved',rev:2},
+  {id:3,roleTab:'BOH',hazardCat:'Emergency',hazard:'Robbery/Assault — conducting change order off-site',cause:'Cash handling off-site by admin staff creating exposure to robbery',effect:'Team member injury; loss of life; loss of productivity',prob:'Unlikely – 2',probS:2,sev:'Fatal – 4',sevS:4,riskLevel:8,riskRating:'Medium',controlEng:'Restricted access',controlAdmin:'Armed guard for all change orders; admin members not to carry bulk cash externally',controlPPE:'N/A',residual:'Medium – 4',acceptable:'No',reviewDate:'2025-01-10',completedBy:'Shane Clarey',status:'Returned – Needs Revision',rev:0},
+  {id:4,roleTab:'Operator',hazardCat:'Electrical',hazard:'Electrical injury from hazardous energy sources',cause:'Electrical shock when accessing main power breaker or live iRide cabinets',effect:'Loss of life; team member injury; stoppage of operations; damage to equipment',prob:'Unlikely – 2',probS:2,sev:'Fatal – 4',sevS:4,riskLevel:8,riskRating:'Medium',controlEng:'Circuit breakers; lock-out system; external power cabinet controls',controlAdmin:'Arc flash hazard report; LOTO policy; safety footwear allowance policy; training – operator',controlPPE:'Arc flash suit; rated gloves; eye protection; safety footwear; fire resistant clothing',residual:'Medium – 4',acceptable:'Yes',reviewDate:'2026-04-19',completedBy:'Ian Walston',status:'Approved',rev:1},
+  {id:5,roleTab:'Custodian',hazardCat:'Bodily Fluids',hazard:'Direct exposure to bodily fluids when cleaning',cause:'Vomit, blood, or urine requiring cleanup in ride area and washrooms',effect:'Team member illness; loss of morale; use of resources',prob:'Probable – 4',probS:4,sev:'Fatal – 4',sevS:4,riskLevel:16,riskRating:'High',controlEng:'N/A',controlAdmin:'Policy – bodily fluids; procedure 10-40; training – custodian',controlPPE:'Gloves; goggles; body fluid disposal kits; single-use isolation gowns; biohazard bags',residual:'Medium – 8',acceptable:'Yes',reviewDate:'2026-03-01',completedBy:'Ian Walston',status:'Draft',rev:0},
+  {id:6,roleTab:'Flight Guide',hazardCat:'Mechanical',hazard:'Strike or crush injury from moving iRide or pinch points',cause:'Team member in ride area when machinery is in motion or near pinch points',effect:'Loss of life; stoppage of operations; team member injury',prob:'Unlikely – 2',probS:2,sev:'Fatal – 4',sevS:4,riskLevel:8,riskRating:'Medium',controlEng:'Sliding doors; rail guards; e-stop lockout; restricted access; lock out system',controlAdmin:'Policy – flight guide; policy – ride check; communication protocols; training',controlPPE:'N/A',residual:'Medium – 4',acceptable:'Yes',reviewDate:'2025-01-10',completedBy:'Shane Clarey',status:'Draft',rev:0},
+];
+
+function getRiskClass(score) {
+  if (score >= 9) return 'high';
+  if (score >= 4) return 'medium';
+  return 'low';
+}
+function getStatusBadge(s) {
+  const m = {
+    'Draft':'badge-draft','Under Technical Review':'badge-review',
+    'Under Operational Review':'badge-ops','Under Final Review':'badge-final',
+    'Approved':'badge-approved','Returned – Needs Revision':'badge-returned'
+  };
+  return m[s]||'badge-draft';
+}
+
+// ── Icons (inline SVG) ────────────────────────────────────────────────────────
+const Icon = ({name,size=16}) => {
+  const icons = {
+    home: <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor"><path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h4a1 1 0 001-1v-3h2v3a1 1 0 001 1h4a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z"/></svg>,
+    plus: <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd"/></svg>,
+    list: <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M3 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 4a1 1 0 011-1h6a1 1 0 110 2H4a1 1 0 01-1-1z" clipRule="evenodd"/></svg>,
+    check: <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd"/></svg>,
+    clock: <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clipRule="evenodd"/></svg>,
+    warn: <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd"/></svg>,
+    search: <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clipRule="evenodd"/></svg>,
+    shield: <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M2.166 4.999A11.954 11.954 0 0010 1.944 11.954 11.954 0 0017.834 5c.11.65.166 1.32.166 2.001 0 5.225-3.34 9.67-8 11.317C5.34 16.67 2 12.225 2 7c0-.682.057-1.35.166-2.001zm11.541 3.708a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd"/></svg>,
+    refresh: <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M4 2a1 1 0 011 1v2.101a7.002 7.002 0 0111.601 2.566 1 1 0 11-1.885.666A5.002 5.002 0 005.999 7H9a1 1 0 010 2H4a1 1 0 01-1-1V3a1 1 0 011-1zm.008 9.057a1 1 0 011.276.61A5.002 5.002 0 0014.001 13H11a1 1 0 110-2h5a1 1 0 011 1v5a1 1 0 11-2 0v-2.101a7.002 7.002 0 01-11.601-2.566 1 1 0 01.61-1.276z" clipRule="evenodd"/></svg>,
+    doc: <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z" clipRule="evenodd"/></svg>,
+    settings: <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clipRule="evenodd"/></svg>,
+    back: <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd"/></svg>,
+    eye: <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor"><path d="M10 12a2 2 0 100-4 2 2 0 000 4z"/><path fillRule="evenodd" d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.064 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clipRule="evenodd"/></svg>,
+    user: <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clipRule="evenodd"/></svg>,
+    chart: <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor"><path d="M2 11a1 1 0 011-1h2a1 1 0 011 1v5a1 1 0 01-1 1H3a1 1 0 01-1-1v-5zM8 7a1 1 0 011-1h2a1 1 0 011 1v9a1 1 0 01-1 1H9a1 1 0 01-1-1V7zM14 4a1 1 0 011-1h2a1 1 0 011 1v12a1 1 0 01-1 1h-2a1 1 0 01-1-1V4z"/></svg>,
+  };
+  return icons[name] || null;
+};
+
+// ── Toast ─────────────────────────────────────────────────────────────────────
+function useToast() {
+  const [toasts,setToasts] = useState([]);
+  const show = useCallback((msg,type='info')=>{
+    const id = Date.now();
+    setToasts(p=>[...p,{id,msg,type}]);
+    setTimeout(()=>setToasts(p=>p.filter(t=>t.id!==id)),3500);
+  },[]);
+  return {toasts,show};
+}
+function ToastContainer({toasts}) {
+  return <div className="toast-wrap">{toasts.map(t=><div key={t.id} className={`toast ${t.type}`}>{t.msg}</div>)}</div>;
+}
+
+// ── Approval Flow Display ─────────────────────────────────────────────────────
+function ApprovalFlow({status}) {
+  const steps = ['Draft','Technical Review','Operational Review','Final Review','Approved'];
+  const idx = STATUS_FLOW.indexOf(status);
+  return (
+    <div className="approval-flow">
+      {steps.map((s,i)=>{
+        const done = i < idx || (status==='Approved' && i===4);
+        const active = idx===i && status!=='Approved';
+        const ret = status==='Returned – Needs Revision' && i===1;
+        return (
+          <div key={s} className="flow-step">
+            <div className={`flow-dot ${done?'done':''} ${active?'active':''} ${ret?'returned':''}`}>
+              {done ? <Icon name="check" size={14}/> : ret ? '!' : i+1}
+            </div>
+            <div className={`flow-label ${active?'active':''} ${done?'done':''}`}>{s}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── Screen: Home Dashboard ────────────────────────────────────────────────────
+function HomeScreen({records, onNav}) {
+  const pending = records.filter(r=>r.status.startsWith('Under')).length;
+  const stale = records.filter(r=>{ const d=new Date(r.reviewDate); return (Date.now()-d)/(86400000)>365; }).length;
+  const notAccept = records.filter(r=>r.acceptable==='No').length;
+  const approved = records.filter(r=>r.status==='Approved').length;
+  const highRisk = records.filter(r=>r.riskRating==='High').length;
+
+  const recent = [...records].sort((a,b)=>new Date(b.reviewDate)-new Date(a.reviewDate)).slice(0,5);
+
+  return (
+    <div className="page">
+      <div className="page-hdr">
+        <div>
+          <div className="page-title">Risk Assessment Dashboard</div>
+          <div className="page-sub">FlyOver Canada — Vancouver · April 2026</div>
+        </div>
+        <button className="btn btn-primary" onClick={()=>onNav('new')}><Icon name="plus" size={14}/>New RA Entry</button>
+      </div>
+
+      {notAccept > 0 && <div className="alert alert-danger"><Icon name="warn" size={16}/><span><strong>{notAccept} item{notAccept>1?'s':''}</strong> marked as Not Acceptable with no corrective action documented. Review required.</span></div>}
+      {stale > 0 && <div className="alert alert-warn"><Icon name="clock" size={16}/><span><strong>{stale} item{stale>1?'s':''}</strong> overdue for annual review (last reviewed over 12 months ago).</span></div>}
+
+      <div className="metrics-grid">
+        <div className="metric-card info">
+          <div className="metric-label">Total Records</div>
+          <div className="metric-value">{records.length}</div>
+          <div className="metric-sub">across all role tabs</div>
+        </div>
+        <div className="metric-card warning">
+          <div className="metric-label">Pending Approval</div>
+          <div className="metric-value">{pending}</div>
+          <div className="metric-sub">awaiting review</div>
+        </div>
+        <div className="metric-card danger">
+          <div className="metric-label">Overdue Review</div>
+          <div className="metric-value">{stale}</div>
+          <div className="metric-sub">365+ days since last review</div>
+        </div>
+        <div className="metric-card success">
+          <div className="metric-label">Approved</div>
+          <div className="metric-value">{approved}</div>
+          <div className="metric-sub">fully approved records</div>
+        </div>
+      </div>
+
+      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'20px'}}>
+        <div className="card">
+          <div className="card-hdr"><span className="card-title">Recent Activity</span><span className="text-sm text-muted">Last 5 updates</span></div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Hazard</th><th>Role</th><th>Status</th><th>Date</th></tr></thead>
+              <tbody>{recent.map(r=>(
+                <tr key={r.id} className="tr-link" onClick={()=>onNav('detail',r)}>
+                  <td><span className="fw-600">{r.hazard.length>32?r.hazard.slice(0,32)+'…':r.hazard}</span></td>
+                  <td className="text-muted text-sm">{r.roleTab}</td>
+                  <td><span className={`badge ${getStatusBadge(r.status)}`}>{r.status==='Under Technical Review'?'Tech Review':r.status==='Under Operational Review'?'Ops Review':r.status==='Returned – Needs Revision'?'Returned':r.status}</span></td>
+                  <td className="text-muted text-sm mono">{r.reviewDate}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-hdr"><span className="card-title">Risk Distribution</span></div>
+          <div className="card-body" style={{display:'flex',flexDirection:'column',gap:'12px'}}>
+            {['High','Medium','Low'].map(r=>{
+              const cnt = records.filter(x=>x.riskRating===r).length;
+              const pct = Math.round(cnt/records.length*100);
+              const color = r==='High'?'var(--red)':r==='Medium'?'var(--amber)':'var(--green)';
+              return (
+                <div key={r}>
+                  <div style={{display:'flex',justifyContent:'space-between',marginBottom:4}}>
+                    <span className="text-sm fw-600">{r} Risk</span>
+                    <span className="text-sm text-muted">{cnt} ({pct}%)</span>
+                  </div>
+                  <div style={{height:8,background:'var(--gray-200)',borderRadius:4,overflow:'hidden'}}>
+                    <div style={{width:`${pct}%`,height:'100%',background:color,borderRadius:4,transition:'width .5s'}}/>
+                  </div>
+                </div>
+              );
+            })}
+            <div className="divider"/>
+            <div style={{display:'flex',justifyContent:'space-between'}}>
+              <span className="text-sm text-muted">Not Acceptable</span>
+              <span className={`badge ${notAccept>0?'badge-returned':'badge-approved'}`}>{notAccept} item{notAccept!==1?'s':''}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Screen: New RA Entry Form ─────────────────────────────────────────────────
+function NewEntryScreen({onNav, toast, editRecord}) {
+  const [form, setForm] = useState(editRecord || {
+    roleTab:'', hazardCat:'', hazard:'', cause:'', effect:'',
+    prob:'', probS:0, sev:'', sevS:0,
+    controlEng:'', controlAdmin:'', controlPPE:'',
+    controlOwner:'', residual:'', acceptable:'Yes', comments:'',
+    programAlignment:'', relatedIncidents:''
+  });
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+
+  const set = (k,v) => setForm(p=>({...p,[k]:v}));
+
+  const probScore = PROB_OPTS.find(o=>o.v===form.prob)?.s||0;
+  const sevScore = SEV_OPTS.find(o=>o.v===form.sev)?.s||0;
+  const riskLevel = probScore * sevScore;
+  const riskClass = riskLevel>=9?'high':riskLevel>=4?'medium':riskLevel>0?'low':'';
+  const suggestedRating = riskLevel>=9?'High':riskLevel>=4?'Medium':riskLevel>0?'Low':'';
+
+  const validate = () => {
+    const e = {};
+    if (!form.roleTab) e.roleTab = 'Required';
+    if (!form.hazardCat) e.hazardCat = 'Required';
+    if (!form.hazard || form.hazard.length < 5) e.hazard = 'Minimum 5 characters';
+    if (!form.cause || form.cause.length < 10) e.cause = 'Minimum 10 characters required — be specific';
+    if (!form.effect) e.effect = 'Required';
+    if (!form.prob) e.prob = 'Required';
+    if (!form.sev) e.sev = 'Required';
+    if (!form.controlEng) e.controlEng = 'Required — enter "N/A" if no engineering controls';
+    if (!form.controlAdmin) e.controlAdmin = 'Required — enter "N/A" if no administrative controls';
+    if (!form.controlPPE) e.controlPPE = 'Required — enter "N/A" if no PPE controls';
+    if (!form.residual) e.residual = 'Required';
+    if (form.acceptable==='No' && !form.comments) e.comments = 'Comments required when Acceptable = No';
+    setErrors(e);
+    return Object.keys(e).length===0;
+  };
+
+  const handleSubmit = () => {
+    if (!validate()) { toast('Please fix validation errors before submitting','error'); return; }
+    setSaving(true);
+    setTimeout(()=>{
+      setSaving(false);
+      toast('RA entry submitted. Safety Manager has been notified for technical review.','success');
+      onNav('register');
+    },1200);
+  };
+
+  const handleDraft = () => {
+    setSaving(true);
+    setTimeout(()=>{ setSaving(false); toast('Draft saved successfully','info'); onNav('register'); }, 800);
+  };
+
+  return (
+    <div className="page">
+      <div className="page-hdr">
+        <div style={{display:'flex',alignItems:'center',gap:12}}>
+          <button className="btn-icon" onClick={()=>onNav('register')}><Icon name="back" size={16}/></button>
+          <div>
+            <div className="page-title">{editRecord?'Edit RA Entry':'New RA Entry'}</div>
+            <div className="page-sub">All required fields must be completed before submission</div>
+          </div>
+        </div>
+        <div className="gap-row">
+          <button className="btn btn-secondary" onClick={handleDraft} disabled={saving}>Save Draft</button>
+          <button className="btn btn-primary" onClick={handleSubmit} disabled={saving || Object.keys(errors).length>0 && Object.keys(errors).length>0}>
+            {saving?'Submitting…':'Submit for Review'}
+          </button>
+        </div>
+      </div>
+
+      <div className="card" style={{marginBottom:20}}>
+        <div className="card-hdr"><span className="card-title">1 — Identification</span></div>
+        <div className="card-body">
+          <div className="form-grid">
+            <div className="field">
+              <label>Role Tab<span className="req">*</span></label>
+              <select value={form.roleTab} onChange={e=>{set('roleTab',e.target.value);setErrors(p=>({...p,roleTab:''}))}} className={errors.roleTab?'error':''}>
+                <option value="">Select role tab…</option>
+                {ROLE_TABS.map(r=><option key={r}>{r}</option>)}
+              </select>
+              {errors.roleTab&&<span className="field-error">{errors.roleTab}</span>}
+            </div>
+            <div className="field">
+              <label>Hazard Category<span className="req">*</span></label>
+              <select value={form.hazardCat} onChange={e=>{set('hazardCat',e.target.value);setErrors(p=>({...p,hazardCat:''}))}} className={errors.hazardCat?'error':''}>
+                <option value="">Select category…</option>
+                {HAZARD_CATS.map(c=><option key={c}>{c}</option>)}
+              </select>
+              {errors.hazardCat&&<span className="field-error">{errors.hazardCat}</span>}
+            </div>
+            <div className="field span2">
+              <label>Hazard Name<span className="req">*</span></label>
+              <input type="text" value={form.hazard} onChange={e=>{set('hazard',e.target.value);setErrors(p=>({...p,hazard:''}))}} placeholder="Specific hazard name…" className={errors.hazard?'error':''} maxLength={200}/>
+              {errors.hazard&&<span className="field-error">{errors.hazard}</span>}
+              <span className="field-hint">{form.hazard.length}/200</span>
+            </div>
+            <div className="field span2">
+              <label>Cause<span className="req">*</span></label>
+              <textarea value={form.cause} onChange={e=>{set('cause',e.target.value);setErrors(p=>({...p,cause:''}))}} placeholder="Describe what causes this hazard — minimum 10 characters. Be specific about the mechanism of harm." className={errors.cause?'error':''} maxLength={1000} rows={3}/>
+              {errors.cause&&<span className="field-error">{errors.cause}</span>}
+              <span className="field-hint">{form.cause.length}/1000 characters</span>
+            </div>
+            <div className="field span2">
+              <label>Effect<span className="req">*</span></label>
+              <textarea value={form.effect} onChange={e=>{set('effect',e.target.value);setErrors(p=>({...p,effect:''}))}} placeholder="Potential effects — separate with semicolons (e.g. team member injury; loss of productivity; detrimental company image)" className={errors.effect?'error':''} rows={2}/>
+              {errors.effect&&<span className="field-error">{errors.effect}</span>}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{marginBottom:20}}>
+        <div className="card-hdr"><span className="card-title">2 — Risk Rating</span></div>
+        <div className="card-body">
+          <div className="form-grid">
+            <div className="field">
+              <label>Probability<span className="req">*</span></label>
+              <select value={form.prob} onChange={e=>{set('prob',e.target.value);setErrors(p=>({...p,prob:''}))}} className={errors.prob?'error':''}>
+                <option value="">Select probability…</option>
+                {PROB_OPTS.map(o=><option key={o.v}>{o.v}</option>)}
+              </select>
+              {errors.prob&&<span className="field-error">{errors.prob}</span>}
+            </div>
+            <div className="field">
+              <label>Severity<span className="req">*</span></label>
+              <select value={form.sev} onChange={e=>{set('sev',e.target.value);setErrors(p=>({...p,sev:''}))}} className={errors.sev?'error':''}>
+                <option value="">Select severity…</option>
+                {SEV_OPTS.map(o=><option key={o.v}>{o.v}</option>)}
+              </select>
+              {errors.sev&&<span className="field-error">{errors.sev}</span>}
+            </div>
+          </div>
+          {riskLevel>0 && (
+            <div className="risk-calc" style={{marginTop:16}}>
+              <div>
+                <div style={{fontSize:11,fontWeight:600,textTransform:'uppercase',letterSpacing:'.06em',color:'var(--gray-600)',marginBottom:4}}>Calculated Risk Level</div>
+                <div className={`risk-score ${riskClass}`}>{riskLevel}</div>
+                <div className="risk-formula">{probScore} × {sevScore} = {riskLevel} → <strong>{suggestedRating}</strong></div>
+              </div>
+              <div style={{marginLeft:'auto'}}>
+                <span className={`badge badge-${riskClass}`} style={{fontSize:13,padding:'6px 14px'}}>
+                  {suggestedRating} Risk
+                </span>
+              </div>
+            </div>
+          )}
+          <div className="form-grid" style={{marginTop:16}}>
+            <div className="field">
+              <label>Residual Risk Level (after controls)<span className="req">*</span></label>
+              <select value={form.residual} onChange={e=>{set('residual',e.target.value);setErrors(p=>({...p,residual:''}))}} className={errors.residual?'error':''}>
+                <option value="">Select residual risk…</option>
+                {RESIDUAL_OPTS.map(o=><option key={o}>{o}</option>)}
+              </select>
+              {errors.residual&&<span className="field-error">{errors.residual}</span>}
+            </div>
+            <div className="field">
+              <label>Acceptable?<span className="req">*</span></label>
+              <select value={form.acceptable} onChange={e=>set('acceptable',e.target.value)}>
+                <option>Yes</option><option>No</option>
+              </select>
+              {form.acceptable==='No'&&<span className="field-hint" style={{color:'var(--amber)'}}>⚠ Comments are required when Acceptable = No</span>}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{marginBottom:20}}>
+        <div className="card-hdr"><span className="card-title">3 — Controls (Engineering · Administrative · PPE)</span></div>
+        <div className="card-body">
+          <div className="form-grid full">
+            <div className="field">
+              <label>Engineering Controls<span className="req">*</span></label>
+              <textarea value={form.controlEng} onChange={e=>{set('controlEng',e.target.value);setErrors(p=>({...p,controlEng:''}))}} placeholder="Physical or design controls — or 'N/A' if none" className={errors.controlEng?'error':''} rows={2}/>
+              {errors.controlEng&&<span className="field-error">{errors.controlEng}</span>}
+            </div>
+            <div className="field">
+              <label>Administrative Controls<span className="req">*</span></label>
+              <textarea value={form.controlAdmin} onChange={e=>{set('controlAdmin',e.target.value);setErrors(p=>({...p,controlAdmin:''}))}} placeholder="Policies, procedures, training, supervision — or 'N/A' if none" className={errors.controlAdmin?'error':''} rows={2}/>
+              {errors.controlAdmin&&<span className="field-error">{errors.controlAdmin}</span>}
+            </div>
+            <div className="field">
+              <label>PPE Controls<span className="req">*</span></label>
+              <textarea value={form.controlPPE} onChange={e=>{set('controlPPE',e.target.value);setErrors(p=>({...p,controlPPE:''}))}} placeholder="Personal protective equipment required — or 'N/A' if none" className={errors.controlPPE?'error':''} rows={2}/>
+              {errors.controlPPE&&<span className="field-error">{errors.controlPPE}</span>}
+            </div>
+            <div className="field">
+              <label>Control Owner(s)<span className="req">*</span></label>
+              <input type="text" value={form.controlOwner} onChange={e=>set('controlOwner',e.target.value)} placeholder="e.g. Technical Manager; JOHSC; Supervisors"/>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{marginBottom:20}}>
+        <div className="card-hdr"><span className="card-title">4 — Additional Information</span></div>
+        <div className="card-body">
+          <div className="form-grid full">
+            <div className="field">
+              <label>Comments {form.acceptable==='No'&&<span className="req">*</span>}</label>
+              <textarea value={form.comments} onChange={e=>{set('comments',e.target.value);setErrors(p=>({...p,comments:''}))}} placeholder="Additional context, cross-references, corrective action plan (required if Acceptable = No)…" className={errors.comments?'error':''} rows={3}/>
+              {errors.comments&&<span className="field-error">{errors.comments}</span>}
+            </div>
+            <div className="field">
+              <label>Program Alignment</label>
+              <input type="text" value={form.programAlignment} onChange={e=>set('programAlignment',e.target.value)} placeholder="e.g. Fall Protection Plan, LOTO Program, WHMIS"/>
+              <span className="field-hint">List supporting programs that must align with these controls</span>
+            </div>
+            <div className="field">
+              <label>Related Incidents / Near-Misses</label>
+              <input type="text" value={form.relatedIncidents} onChange={e=>set('relatedIncidents',e.target.value)} placeholder="e.g. INC-2026-042"/>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style={{display:'flex',justifyContent:'flex-end',gap:10,paddingBottom:32}}>
+        <button className="btn btn-secondary" onClick={()=>onNav('register')}>Cancel</button>
+        <button className="btn btn-secondary" onClick={handleDraft}>Save Draft</button>
+        <button className="btn btn-primary" onClick={handleSubmit} disabled={saving}>
+          {saving?'Submitting…':'Submit for Technical Review'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Screen: Risk Register ─────────────────────────────────────────────────────
+function RegisterScreen({records, onNav}) {
+  const [search,setSearch] = useState('');
+  const [filterTab,setFilterTab] = useState('');
+  const [filterStatus,setFilterStatus] = useState('');
+  const [filterRisk,setFilterRisk] = useState('');
+
+  const filtered = records.filter(r=>{
+    if(search && !r.hazard.toLowerCase().includes(search.toLowerCase()) && !r.roleTab.toLowerCase().includes(search.toLowerCase())) return false;
+    if(filterTab && r.roleTab!==filterTab) return false;
+    if(filterStatus && r.status!==filterStatus) return false;
+    if(filterRisk && r.riskRating!==filterRisk) return false;
+    return true;
+  });
+
+  return (
+    <div className="page">
+      <div className="page-hdr">
+        <div>
+          <div className="page-title">Risk Register</div>
+          <div className="page-sub">{records.length} total records · {filtered.length} shown</div>
+        </div>
+        <button className="btn btn-primary" onClick={()=>onNav('new')}><Icon name="plus" size={14}/>New Entry</button>
+      </div>
+
+      <div className="filter-bar">
+        <div style={{position:'relative',flex:1,minWidth:200}}>
+          <input type="text" placeholder="Search hazard or role…" value={search} onChange={e=>setSearch(e.target.value)} style={{paddingLeft:32}}/>
+          <span style={{position:'absolute',left:10,top:'50%',transform:'translateY(-50%)',color:'var(--gray-400)'}}><Icon name="search" size={14}/></span>
+        </div>
+        <select value={filterTab} onChange={e=>setFilterTab(e.target.value)} style={{width:'auto'}}>
+          <option value="">All Roles</option>
+          {ROLE_TABS.map(r=><option key={r}>{r}</option>)}
+        </select>
+        <select value={filterStatus} onChange={e=>setFilterStatus(e.target.value)} style={{width:'auto'}}>
+          <option value="">All Statuses</option>
+          {[...STATUS_FLOW,'Returned – Needs Revision'].map(s=><option key={s}>{s}</option>)}
+        </select>
+        <select value={filterRisk} onChange={e=>setFilterRisk(e.target.value)} style={{width:'auto'}}>
+          <option value="">All Risk Levels</option>
+          <option>High</option><option>Medium</option><option>Low</option>
+        </select>
+      </div>
+
+      <div className="card">
+        <div className="table-wrap">
+          {filtered.length===0 ? (
+            <div className="empty"><div className="empty-icon"><Icon name="search" size={20}/></div><h3>No records match</h3><p>Try adjusting your filters or search term</p></div>
+          ) : (
+            <table>
+              <thead><tr><th>#</th><th>Role Tab</th><th>Hazard</th><th>Category</th><th>Risk</th><th>Residual</th><th>Acceptable</th><th>Status</th><th>Rev</th><th>Updated</th><th></th></tr></thead>
+              <tbody>{filtered.map(r=>(
+                <tr key={r.id} className="tr-link" onClick={()=>onNav('detail',r)}>
+                  <td className="mono text-muted">{r.id}</td>
+                  <td><span className="text-sm">{r.roleTab}</span></td>
+                  <td><span className="fw-600">{r.hazard.length>40?r.hazard.slice(0,40)+'…':r.hazard}</span></td>
+                  <td className="text-muted text-sm">{r.hazardCat}</td>
+                  <td><span className={`badge badge-${r.riskRating.toLowerCase()}`}>{r.riskLevel} · {r.riskRating}</span></td>
+                  <td className="text-sm">{r.residual}</td>
+                  <td>{r.acceptable==='No'?<span className="badge badge-returned">No</span>:<span className="badge badge-approved">Yes</span>}</td>
+                  <td><span className={`badge ${getStatusBadge(r.status)}`} style={{fontSize:10}}>{r.status==='Under Technical Review'?'Tech Review':r.status==='Under Operational Review'?'Ops Review':r.status==='Returned – Needs Revision'?'Returned':r.status}</span></td>
+                  <td className="mono text-muted text-sm">v{r.rev}</td>
+                  <td className="text-muted text-sm mono">{r.reviewDate}</td>
+                  <td><button className="btn-icon" onClick={e=>{e.stopPropagation();onNav('detail',r)}}><Icon name="eye" size={14}/></button></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Screen: Review Queue ──────────────────────────────────────────────────────
+function ReviewScreen({records, onNav, toast, currentUser}) {
+  const pending = records.filter(r=>r.status.startsWith('Under'));
+  const returned = records.filter(r=>r.status==='Returned – Needs Revision');
+
+  return (
+    <div className="page">
+      <div className="page-hdr">
+        <div>
+          <div className="page-title">Review Queue</div>
+          <div className="page-sub">Items awaiting your approval action</div>
+        </div>
+      </div>
+
+      {pending.length===0 && <div className="alert alert-success"><Icon name="check" size={16}/><span>No items currently pending your review. All caught up!</span></div>}
+
+      {pending.length>0 && (
+        <>
+          <div className="section-divider"><div className="section-divider-line"/><div className="section-divider-label">Pending Approval ({pending.length})</div><div className="section-divider-line"/></div>
+          <div style={{display:'flex',flexDirection:'column',gap:12,marginBottom:24}}>
+            {pending.map(r=>(
+              <div key={r.id} className="card" style={{cursor:'pointer'}} onClick={()=>onNav('review-detail',r)}>
+                <div className="card-body" style={{display:'flex',alignItems:'center',gap:16}}>
+                  <div style={{flex:1}}>
+                    <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:6}}>
+                      <span className="fw-600">{r.hazard}</span>
+                      <span className={`badge badge-${r.riskRating.toLowerCase()}`}>{r.riskRating}</span>
+                      <span className={`badge ${getStatusBadge(r.status)}`}>{r.status}</span>
+                    </div>
+                    <div style={{display:'flex',gap:16,fontSize:12,color:'var(--gray-600)'}}>
+                      <span>Role: <strong>{r.roleTab}</strong></span>
+                      <span>Submitted by: <strong>{r.completedBy}</strong></span>
+                      <span>Date: <strong>{r.reviewDate}</strong></span>
+                    </div>
+                  </div>
+                  <div style={{display:'flex',gap:8}}>
+                    <button className="btn btn-secondary btn-sm" onClick={e=>{e.stopPropagation();onNav('review-detail',r)}}>Review</button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {returned.length>0 && (
+        <>
+          <div className="section-divider"><div className="section-divider-line"/><div className="section-divider-label">Returned for Revision ({returned.length})</div><div className="section-divider-line"/></div>
+          <div style={{display:'flex',flexDirection:'column',gap:12}}>
+            {returned.map(r=>(
+              <div key={r.id} className="card" onClick={()=>onNav('detail',r)} style={{cursor:'pointer',borderLeft:'3px solid var(--red)'}}>
+                <div className="card-body" style={{display:'flex',alignItems:'center',gap:16}}>
+                  <div style={{flex:1}}>
+                    <div style={{display:'flex',gap:10,marginBottom:4}}>
+                      <span className="fw-600">{r.hazard}</span>
+                      <span className="badge badge-returned">Returned</span>
+                    </div>
+                    <div style={{fontSize:12,color:'var(--gray-600)'}}>Role: {r.roleTab} · Submitted by: {r.completedBy}</div>
+                  </div>
+                  <button className="btn btn-secondary btn-sm">Edit & Resubmit</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ── Screen: Record Detail / Approval ─────────────────────────────────────────
+function DetailScreen({record, onNav, toast, isApprover}) {
+  const [comments, setComments] = useState('');
+  const [acting, setActing] = useState(false);
+
+  const handleApprove = () => {
+    if (!comments.trim()) { toast('Please enter approval comments before approving','error'); return; }
+    setActing(true);
+    setTimeout(()=>{ setActing(false); toast(`Level 2 approved. Record routed to Operational Review.`,'success'); onNav('review'); }, 1000);
+  };
+  const handleReturn = () => {
+    if (!comments.trim()) { toast('Please enter return comments so the submitter knows what to fix','error'); return; }
+    setActing(true);
+    setTimeout(()=>{ setActing(false); toast('Record returned to submitter for revision','info'); onNav('review'); }, 1000);
+  };
+
+  return (
+    <div className="page">
+      <div className="page-hdr">
+        <div style={{display:'flex',alignItems:'center',gap:12}}>
+          <button className="btn-icon" onClick={()=>onNav(isApprover?'review':'register')}><Icon name="back" size={16}/></button>
+          <div>
+            <div className="page-title">{record.hazard}</div>
+            <div className="page-sub">{record.roleTab} · Rev {record.rev} · Submitted by {record.completedBy}</div>
+          </div>
+        </div>
+        <div className="gap-row">
+          <span className={`badge badge-${record.riskRating.toLowerCase()}`} style={{fontSize:13,padding:'6px 14px'}}>{record.riskRating} Risk · {record.riskLevel}</span>
+          <span className={`badge ${getStatusBadge(record.status)}`} style={{fontSize:13,padding:'6px 14px'}}>{record.status}</span>
+        </div>
+      </div>
+
+      {record.acceptable==='No' && <div className="alert alert-danger"><Icon name="warn" size={16}/><strong>This item is marked Not Acceptable.</strong> A corrective action plan must be documented before this record can be approved.</div>}
+
+      <div style={{marginBottom:24}}>
+        <ApprovalFlow status={record.status}/>
+      </div>
+
+      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:20,marginBottom:20}}>
+        <div className="card">
+          <div className="card-hdr"><span className="card-title">Hazard Details</span></div>
+          <div className="card-body">
+            {[['Role Tab',record.roleTab],['Category',record.hazardCat],['Hazard',record.hazard],['Cause',record.cause],['Effect',record.effect]].map(([k,v])=>(
+              <div key={k} style={{marginBottom:12}}>
+                <div style={{fontSize:11,fontWeight:600,textTransform:'uppercase',letterSpacing:'.06em',color:'var(--gray-600)',marginBottom:2}}>{k}</div>
+                <div style={{fontSize:13}}>{v}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="card">
+          <div className="card-hdr"><span className="card-title">Risk Assessment</span></div>
+          <div className="card-body">
+            <div className="risk-calc" style={{marginBottom:16}}>
+              <div>
+                <div style={{fontSize:11,fontWeight:600,textTransform:'uppercase',letterSpacing:'.06em',color:'var(--gray-600)',marginBottom:4}}>Risk Score</div>
+                <div className={`risk-score ${getRiskClass(record.riskLevel)}`}>{record.riskLevel}</div>
+                <div className="risk-formula">{record.probS} × {record.sevS}</div>
+              </div>
+              <div style={{marginLeft:'auto',display:'flex',flexDirection:'column',gap:8,alignItems:'flex-end'}}>
+                <div><span style={{fontSize:11,color:'var(--gray-600)'}}>Probability: </span><span className="fw-600">{record.prob}</span></div>
+                <div><span style={{fontSize:11,color:'var(--gray-600)'}}>Severity: </span><span className="fw-600">{record.sev}</span></div>
+                <div><span style={{fontSize:11,color:'var(--gray-600)'}}>Residual: </span><span className="fw-600">{record.residual}</span></div>
+                <span className={`badge ${record.acceptable==='No'?'badge-returned':'badge-approved'}`}>Acceptable: {record.acceptable}</span>
+              </div>
+            </div>
+            {record.comments&&<div><div style={{fontSize:11,fontWeight:600,textTransform:'uppercase',letterSpacing:'.06em',color:'var(--gray-600)',marginBottom:4}}>Comments / Corrective Action</div><div style={{fontSize:13,background:'var(--gray-50)',padding:'10px 12px',borderRadius:'var(--radius)',border:'1px solid var(--gray-200)'}}>{record.comments}</div></div>}
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{marginBottom:20}}>
+        <div className="card-hdr"><span className="card-title">Controls</span></div>
+        <div className="card-body">
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:16}}>
+            {[['Engineering Controls',record.controlEng],['Administrative Controls',record.controlAdmin],['PPE Controls',record.controlPPE]].map(([k,v])=>(
+              <div key={k} style={{padding:'12px 14px',background:'var(--gray-50)',borderRadius:'var(--radius)',border:'1px solid var(--gray-200)'}}>
+                <div style={{fontSize:11,fontWeight:600,textTransform:'uppercase',letterSpacing:'.06em',color:'var(--gray-600)',marginBottom:6}}>{k}</div>
+                <div style={{fontSize:12,lineHeight:1.6}}>{v}</div>
+              </div>
+            ))}
+          </div>
+          {record.programAlignment&&<div style={{marginTop:12,padding:'10px 14px',background:'var(--sp-blue-lt)',borderRadius:'var(--radius)',fontSize:12}}><strong>Program Alignment:</strong> {record.programAlignment}</div>}
+        </div>
+      </div>
+
+      {isApprover && record.status.startsWith('Under') && (
+        <div className="card" style={{borderTop:'3px solid var(--sp-blue)'}}>
+          <div className="card-hdr"><span className="card-title">Approval Action — Technical Review (Level 2)</span></div>
+          <div className="card-body">
+            <div className="field" style={{marginBottom:16}}>
+              <label>Review Comments<span className="req">*</span></label>
+              <textarea value={comments} onChange={e=>setComments(e.target.value)} placeholder="Document your technical review findings. Required before approving or returning." rows={4}/>
+              <span className="field-hint">These comments will be logged permanently and sent to the submitter</span>
+            </div>
+            <div style={{display:'flex',gap:10}}>
+              <button className="btn btn-primary" onClick={handleApprove} disabled={acting||!comments.trim()}>
+                <Icon name="check" size={14}/>{acting?'Processing…':'Approve — Route to Level 3'}
+              </button>
+              <button className="btn btn-danger" onClick={handleReturn} disabled={acting||!comments.trim()}>
+                {acting?'Processing…':'Return for Revision'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Screen: Stale Reviews ─────────────────────────────────────────────────────
+function StaleScreen({records, onNav}) {
+  const stale = records.filter(r=>{
+    const days = (Date.now()-new Date(r.reviewDate))/(86400000);
+    return days > 365;
+  }).sort((a,b)=>new Date(a.reviewDate)-new Date(b.reviewDate));
+
+  return (
+    <div className="page">
+      <div className="page-hdr">
+        <div>
+          <div className="page-title">Stale Review Alerts</div>
+          <div className="page-sub">Records not reviewed in over 12 months require attention</div>
+        </div>
+      </div>
+      {stale.length===0 ? <div className="alert alert-success"><Icon name="check" size={16}/>All records are within their annual review window.</div> : (
+        <div className="card">
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Role Tab</th><th>Hazard</th><th>Last Reviewed</th><th>Days Overdue</th><th>Owner</th><th></th></tr></thead>
+              <tbody>{stale.map(r=>{
+                const days = Math.round((Date.now()-new Date(r.reviewDate))/(86400000));
+                return (
+                  <tr key={r.id} className="tr-link" onClick={()=>onNav('detail',r)}>
+                    <td>{r.roleTab}</td>
+                    <td className="fw-600">{r.hazard.length>45?r.hazard.slice(0,45)+'…':r.hazard}</td>
+                    <td className="mono text-muted">{r.reviewDate}</td>
+                    <td><span className={`badge ${days>730?'badge-returned':'badge-medium'}`}>{days} days</span></td>
+                    <td className="text-muted text-sm">{r.completedBy}</td>
+                    <td><button className="btn btn-secondary btn-sm" onClick={e=>{e.stopPropagation();onNav('new');}}>Initiate Review</button></td>
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Main App ──────────────────────────────────────────────────────────────────
+function App() {
+  const [screen, setScreen] = useState('home');
+  const [selectedRecord, setSelectedRecord] = useState(null);
+  const [records] = useState(SAMPLE_RECORDS);
+  const {toasts, show:toast} = useToast();
+
+  const onNav = (s, rec=null) => { setScreen(s); setSelectedRecord(rec); window.scrollTo(0,0); };
+
+  const navItems = [
+    {id:'home',icon:'home',label:'Dashboard'},
+    {id:'new',icon:'plus',label:'New RA Entry'},
+    {id:'register',icon:'list',label:'Risk Register'},
+    {id:'review',icon:'check',label:'Review Queue',badge:records.filter(r=>r.status.startsWith('Under')).length},
+    {id:'stale',icon:'clock',label:'Stale Reviews',badge:records.filter(r=>(Date.now()-new Date(r.reviewDate))/(86400000)>365).length,badgeClass:'amber'},
+    {id:'settings',icon:'settings',label:'Admin'},
+  ];
+
+  const renderScreen = () => {
+    switch(screen) {
+      case 'home': return <HomeScreen records={records} onNav={onNav}/>;
+      case 'new': return <NewEntryScreen onNav={onNav} toast={toast} editRecord={selectedRecord}/>;
+      case 'register': return <RegisterScreen records={records} onNav={onNav}/>;
+      case 'review': return <ReviewScreen records={records} onNav={onNav} toast={toast}/>;
+      case 'review-detail': return <DetailScreen record={selectedRecord} onNav={onNav} toast={toast} isApprover={true}/>;
+      case 'detail': return <DetailScreen record={selectedRecord} onNav={onNav} toast={toast} isApprover={false}/>;
+      case 'stale': return <StaleScreen records={records} onNav={onNav}/>;
+      case 'settings': return (
+        <div className="page">
+          <div className="page-title">Admin Settings</div>
+          <div className="page-sub" style={{marginTop:4,marginBottom:24}}>Manage approver assignments and role tab ownership</div>
+          <div className="card"><div className="card-body"><div className="empty"><div className="empty-icon"><Icon name="settings" size={20}/></div><h3>Admin panel</h3><p>Approver assignments, notification settings, and role tab ownership configuration would appear here.</p></div></div></div>
+        </div>
+      );
+      default: return null;
+    }
+  };
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="topbar-logo">
+          <Icon name="shield" size={20}/>
+          <span>FlyOver Canada</span>
+        </div>
+        <div className="topbar-sep"/>
+        <span className="topbar-title">Risk Assessment System</span>
+        <div className="topbar-right">
+          <div className="topbar-user">
+            <div className="avatar">JA</div>
+            <span>Jose Alonzo · Manager of Safety</span>
+          </div>
+        </div>
+      </header>
+
+      <div className="body-wrap">
+        <nav className="sidebar">
+          <div className="nav-section">
+            <div className="nav-label">Navigation</div>
+            {navItems.map(item=>(
+              <button key={item.id} className={`nav-item ${screen===item.id||screen===item.id+'-detail'?'active':''}`} onClick={()=>onNav(item.id)}>
+                <Icon name={item.icon} size={15}/>
+                <span>{item.label}</span>
+                {item.badge>0&&<span className={`nav-badge ${item.badgeClass||''}`}>{item.badge}</span>}
+              </button>
+            ))}
+          </div>
+          <div style={{marginTop:'auto',padding:'16px',borderTop:'1px solid var(--gray-100)'}}>
+            <div style={{fontSize:11,color:'var(--gray-600)',lineHeight:1.6}}>
+              <div className="fw-600" style={{color:'var(--gray-700)',marginBottom:2}}>FOC-IT-HS-001 v1.0</div>
+              <div>SharePoint + Power Apps</div>
+              <div>Power Automate Enabled</div>
+            </div>
+          </div>
+        </nav>
+
+        <main className="main">
+          {renderScreen()}
+        </main>
+      </div>
+
+      <ToastContainer toasts={toasts}/>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
