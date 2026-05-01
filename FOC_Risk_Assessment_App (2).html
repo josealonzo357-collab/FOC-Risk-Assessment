@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FlyOver Canada — Risk Assessment System</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+import { getFirestore, collection, addDoc, updateDoc, doc, onSnapshot, query, orderBy, serverTimestamp, getDoc, setDoc, getDocs } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
+
+const firebaseConfig = {
+  apiKey: "AIzaSyC_ousYtlBMm_SciMNB20tkCS5YaaBXypQ",
+  authDomain: "foc-risk-assessment.firebaseapp.com",
+  projectId: "foc-risk-assessment",
+  storageBucket: "foc-risk-assessment.firebasestorage.app",
+  messagingSenderId: "572522979348",
+  appId: "1:572522979348:web:debea0ff9b88c86c478701"
+};
+
+const app = initializeApp(firebaseConfig);
+const db  = getFirestore(app);
+const auth = getAuth(app);
+
+// ── Roles ─────────────────────────────────────────────────────────────────────
+// admin = Jose Alonzo (Level 4 Final Approver + full admin)
+const ROLES = {
+  admin:       { label:'Admin / Final Approver', badge:'#7B1FA2', can:['submit','review_l2','review_l3','review_l4','manage_users','delete'] },
+  submitter:   { label:'Submitter (Level 1)',     badge:'#0078D4', can:['submit'] },
+  reviewer_l2: { label:'Technical Reviewer (L2)', badge:'#107C10', can:['submit','review_l2'] },
+  reviewer_l3: { label:'Ops Reviewer (L3)',       badge:'#C47B00', can:['submit','review_l2','review_l3'] },
+};
+
+const FLOW = {
+  'Submitted':               { next:'Under Technical Review',   need:'review_l2', label:'Approve → Technical Review' },
+  'Under Technical Review':  { next:'Under Operational Review', need:'review_l3', label:'Approve → Operational Review' },
+  'Under Operational Review':{ next:'Under Final Review',       need:'review_l2', label:'Approve → Final Review' },
+  'Under Final Review':      { next:'Approved',                 need:'review_l4', label:'Final Approve' },
+};
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let currentUser = null, userRole = 'submitter', userProfile = {};
+let records = [], allUsers = [];
+let currentView = 'dashboard', selectedRecord = null, editingRecord = null;
+
+function can(action) { return (ROLES[userRole]?.can || []).includes(action); }
+
+// ── Auth ──────────────────────────────────────────────────────────────────────
+onAuthStateChanged(auth, async user => {
+  currentUser = user;
+  if (!user) { showLogin(); return; }
+  const snap = await getDoc(doc(db,'users',user.uid));
+  if (snap.exists()) {
+    userProfile = snap.data();
+    userRole = userProfile.role || 'submitter';
+  } else {
+    // Auto-assign admin to jalonzo@experiencefly...
+    const isJose = user.email.toLowerCase().startsWith('jalonzo@');
+    userRole = isJose ? 'admin' : 'submitter';
+    userProfile = { email:user.email, role:userRole, name:user.displayName||user.email.split('@')[0] };
+    await setDoc(doc(db,'users',user.uid), { ...userProfile, createdAt:new Date().toISOString() });
+  }
+  startListening();
+  showApp();
+});
+
+function startListening() {
+  onSnapshot(query(collection(db,'risk_assessments'), orderBy('createdAt','desc')), snap => {
+    records = snap.docs.map(d => ({id:d.id,...d.data()}));
+    renderView(); updateBadges();
+  });
+  if (can('manage_users')) {
+    onSnapshot(collection(db,'users'), snap => {
+      allUsers = snap.docs.map(d => ({uid:d.id,...d.data()}));
+      if (currentView==='admin') renderView();
+    });
+  }
+}
+
+// ── CRUD ──────────────────────────────────────────────────────────────────────
+async function saveRecord(data, id=null) {
+  const p = {...data, updatedAt:serverTimestamp(), updatedBy:currentUser.email};
+  if (id) { await updateDoc(doc(db,'risk_assessments',id), p); }
+  else { await addDoc(collection(db,'risk_assessments'), {...p, createdAt:serverTimestamp(), createdBy:currentUser.email, createdByName:userProfile.name||currentUser.email}); }
+}
+
+async function doApprove(id, newStatus, comments) {
+  const r = records.find(x=>x.id===id); if (!r) return;
+  const history = [...(r.history||[]), {status:newStatus, comments, by:currentUser.email, byName:userProfile.name||currentUser.email, at:new Date().toISOString()}];
+  await updateDoc(doc(db,'risk_assessments',id), {status:newStatus, history, updatedAt:serverTimestamp(), updatedBy:currentUser.email});
+}
+
+async function updateUserRole(uid, role, name) {
+  await updateDoc(doc(db,'users',uid), {role, name, updatedBy:currentUser.email, updatedAt:serverTimestamp()});
+}
+
+async function sendReset(email) {
+  await sendPasswordResetEmail(auth, email);
+}
+
+// ── Navigation ────────────────────────────────────────────────────────────────
+function navigate(view, record=null) {
+  currentView=view; selectedRecord=record;
+  if(view!=='form') editingRecord=null;
+  window.scrollTo(0,0); renderView();
+  document.querySelectorAll('.nav-item').forEach(el=>el.classList.remove('active'));
+  const key = ['detail','form'].includes(view)?'register':view;
+  document.getElementById('nav-'+key)?.classList.add('active');
+}
+
+function renderView() {
+  const el = document.getElementById('main-content'); if(!el) return;
+  const map = {dashboard:renderDashboard, register:renderRegister, form:renderForm, detail:renderDetail, review:renderReview, stale:renderStale, admin:renderAdmin};
+  el.innerHTML = (map[currentView]||renderDashboard)();
+}
+
+function updateBadges() {
+  const myQ = records.filter(r=>{ const f=FLOW[r.status]; return f&&can(f.need); }).length;
+  const stale = records.filter(r=>r.reviewDate&&(Date.now()-new Date(r.reviewDate))/86400000>365).length;
+  const pb=document.getElementById('badge-review'), sb=document.getElementById('badge-stale');
+  if(pb){pb.textContent=myQ; pb.style.display=myQ?'':'none';}
+  if(sb){sb.style.display=stale?'':'none';}
+}
+
+// ── Static data ───────────────────────────────────────────────────────────────
+const ROLE_TABS=['Emergency','Plaza Kiosk','21k Hangar','Retail','Cafe','24k Scanner','Flight Guide','Supervisor','Operator','Custodian','Maintenance','BOH','Brand Ambassador'];
+const HAZARD_CATS=['Emergency','Infection','Fall from Height','Electrical','Chemical','Ergonomic','Mechanical','Noise','Fire','Communication','Slips/Trips','Impact','MSI','Temperature','Bodily Fluids','Working in Isolation','Other'];
+const PROB_OPTS=[{v:'Rare - 1',s:1},{v:'Unlikely - 2',s:2},{v:'Possible - 3',s:3},{v:'Probable - 4',s:4},{v:'Almost Certain - 5',s:5}];
+const SEV_OPTS=[{v:'Negligible - 1',s:1},{v:'Minor - 2',s:2},{v:'Serious - 3',s:3},{v:'Fatal - 4',s:4}];
+const RESIDUAL_OPTS=['Low - 1','Low - 2','Low - 3','Medium - 4','Medium - 6','Medium - 8','High - 9','High - 12','High - 16'];
+function rr(score){return score>=9?'High':score>=4?'Medium':'Low';}
+function esc(v){return String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function sbadge(s){return{Draft:'badge-draft',Submitted:'badge-review','Under Technical Review':'badge-review','Under Operational Review':'badge-ops','Under Final Review':'badge-final',Approved:'badge-approved','Returned - Needs Revision':'badge-returned'}[s]||'badge-draft';}
+function sshort(s){return{' Under Technical Review':'Tech Review','Under Operational Review':'Ops Review','Under Final Review':'Final Review','Returned - Needs Revision':'Returned'}[s]||s||'';}
+
+// ── Dashboard ─────────────────────────────────────────────────────────────────
+function renderDashboard() {
+  const pending=records.filter(r=>r.status?.startsWith('Under')||r.status==='Submitted').length;
+  const stale=records.filter(r=>r.reviewDate&&(Date.now()-new Date(r.reviewDate))/86400000>365).length;
+  const approved=records.filter(r=>r.status==='Approved').length;
+  const notAccept=records.filter(r=>r.acceptable==='No').length;
+  const myQ=records.filter(r=>{const f=FLOW[r.status];return f&&can(f.need);}).length;
+  const high=records.filter(r=>r.riskRating==='High').length;
+  const med=records.filter(r=>r.riskRating==='Medium').length;
+  const low=records.filter(r=>r.riskRating==='Low').length;
+  const total=Math.max(records.length,1);
+  return `<div class="page">
+    <div class="page-hdr">
+      <div><h1 class="page-title">Risk Assessment Dashboard</h1><p class="page-sub">FlyOver Canada Vancouver · Live · ${new Date().toLocaleDateString('en-CA')}</p></div>
+      ${can('submit')?`<button class="btn btn-primary" onclick="navigate('form')">+ New RA Entry</button>`:''}
+    </div>
+    ${notAccept>0?`<div class="alert alert-danger">⚠ <strong>${notAccept} record${notAccept>1?'s':''}</strong> marked Not Acceptable — corrective action required.</div>`:''}
+    ${stale>0?`<div class="alert alert-warn">🕐 <strong>${stale} record${stale>1?'s':''}</strong> overdue for annual review.</div>`:''}
+    ${myQ>0?`<div class="alert alert-info">📋 <strong>${myQ} item${myQ>1?'s':''}</strong> in your review queue awaiting your action.</div>`:''}
+    <div class="metrics-grid">
+      <div class="metric-card info"><div class="metric-label">Total Records</div><div class="metric-value">${records.length}</div><div class="metric-sub">in database</div></div>
+      <div class="metric-card warning"><div class="metric-label">Pending Approval</div><div class="metric-value">${pending}</div><div class="metric-sub">in workflow</div></div>
+      <div class="metric-card danger"><div class="metric-label">Overdue Review</div><div class="metric-value">${stale}</div><div class="metric-sub">365+ days</div></div>
+      <div class="metric-card success"><div class="metric-label">Approved</div><div class="metric-value">${approved}</div><div class="metric-sub">fully approved</div></div>
+    </div>
+    <div class="two-col">
+      <div class="card">
+        <div class="card-hdr"><span class="card-title">Recent Records</span><span class="text-muted text-sm">Latest 5</span></div>
+        ${records.length===0?`<div class="empty"><p>No records yet. ${can('submit')?`<a href="#" onclick="navigate('form')">Create the first one →</a>`:''}</p></div>`:`
+        <div class="table-wrap"><table>
+          <thead><tr><th>Hazard</th><th>Role</th><th>Risk</th><th>Status</th></tr></thead>
+          <tbody>${records.slice(0,5).map(r=>`<tr onclick="navigate('detail',${JSON.stringify(r).replace(/"/g,'&quot;')})" style="cursor:pointer">
+            <td><strong>${esc((r.hazard||'').slice(0,40))}</strong></td>
+            <td class="text-muted text-sm">${esc(r.roleTab||'')}</td>
+            <td>${r.riskLevel?`<span class="badge badge-${(r.riskRating||'').toLowerCase()}">${r.riskLevel} · ${r.riskRating}</span>`:'—'}</td>
+            <td><span class="badge ${sbadge(r.status)}">${sshort(r.status)}</span></td>
+          </tr>`).join('')}</tbody>
+        </table></div>`}
+      </div>
+      <div class="card">
+        <div class="card-hdr"><span class="card-title">Risk Distribution</span></div>
+        <div class="card-body">
+          ${[['High',high,'var(--red)'],['Medium',med,'var(--amber)'],['Low',low,'var(--green)']].map(([label,cnt,color])=>`
+          <div style="margin-bottom:14px">
+            <div style="display:flex;justify-content:space-between;margin-bottom:4px"><span class="text-sm fw-600">${label} Risk</span><span class="text-sm text-muted">${cnt} (${Math.round(cnt/total*100)}%)</span></div>
+            <div style="height:8px;background:var(--gray-200);border-radius:4px;overflow:hidden"><div style="width:${Math.round(cnt/total*100)}%;height:100%;background:${color};border-radius:4px"></div></div>
+          </div>`).join('')}
+          <div style="border-top:1px solid var(--gray-100);padding-top:12px;margin-top:4px;display:flex;justify-content:space-between">
+            <span class="text-sm text-muted">Not Acceptable</span>
+            <span class="badge ${notAccept>0?'badge-returned':'badge-approved'}">${notAccept} item${notAccept!==1?'s':''}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+// ── Register ──────────────────────────────────────────────────────────────────
+function renderRegister() {
+  const search=document.getElementById('reg-search')?.value||'';
+  const fTab=document.getElementById('reg-tab')?.value||'';
+  const fStatus=document.getElementById('reg-status')?.value||'';
+  const fRisk=document.getElementById('reg-risk')?.value||'';
+  const filtered=records.filter(r=>{
+    if(search&&!(r.hazard||'').toLowerCase().includes(search.toLowerCase())&&!(r.roleTab||'').toLowerCase().includes(search.toLowerCase())) return false;
+    if(fTab&&r.roleTab!==fTab) return false;
+    if(fStatus&&r.status!==fStatus) return false;
+    if(fRisk&&r.riskRating!==fRisk) return false;
+    return true;
+  });
+  return `<div class="page">
+    <div class="page-hdr">
+      <div><h1 class="page-title">Risk Register</h1><p class="page-sub">${records.length} records · ${filtered.length} shown</p></div>
+      ${can('submit')?`<button class="btn btn-primary" onclick="navigate('form')">+ New Entry</button>`:''}
+    </div>
+    <div class="filter-bar">
+      <input id="reg-search" type="text" placeholder="Search hazard or role…" value="${esc(search)}" oninput="renderView()" style="flex:1;min-width:200px">
+      <select id="reg-tab" onchange="renderView()"><option value="">All Roles</option>${ROLE_TABS.map(r=>`<option value="${r}" ${fTab===r?'selected':''}>${r}</option>`).join('')}</select>
+      <select id="reg-status" onchange="renderView()"><option value="">All Statuses</option>${['Draft','Submitted','Under Technical Review','Under Operational Review','Under Final Review','Approved','Returned - Needs Revision'].map(s=>`<option value="${s}" ${fStatus===s?'selected':''}>${s}</option>`).join('')}</select>
+      <select id="reg-risk" onchange="renderView()"><option value="">All Risk Levels</option><option ${fRisk==='High'?'selected':''}>High</option><option ${fRisk==='Medium'?'selected':''}>Medium</option><option ${fRisk==='Low'?'selected':''}>Low</option></select>
+    </div>
+    <div class="card">
+      ${filtered.length===0?`<div class="empty"><p>No records match your filters.</p></div>`:`
+      <div class="table-wrap"><table>
+        <thead><tr><th>Role Tab</th><th>Hazard</th><th>Category</th><th>Risk</th><th>Acceptable</th><th>Status</th><th>Review Date</th><th>Submitted By</th><th></th></tr></thead>
+        <tbody>${filtered.map(r=>`<tr>
+          <td class="text-sm">${esc(r.roleTab||'')}</td>
+          <td><strong>${esc((r.hazard||'').slice(0,40))}</strong></td>
+          <td class="text-muted text-sm">${esc(r.hazardCat||'')}</td>
+          <td>${r.riskLevel?`<span class="badge badge-${(r.riskRating||'').toLowerCase()}">${r.riskLevel} · ${r.riskRating}</span>`:'—'}</td>
+          <td>${r.acceptable==='No'?'<span class="badge badge-returned">No</span>':'<span class="badge badge-approved">Yes</span>'}</td>
+          <td><span class="badge ${sbadge(r.status)}">${sshort(r.status)}</span></td>
+          <td class="text-muted text-sm mono">${r.reviewDate||''}</td>
+          <td class="text-muted text-sm">${esc(r.createdByName||r.createdBy||'')}</td>
+          <td><button class="btn btn-secondary btn-sm" onclick="navigate('detail',${JSON.stringify(r).replace(/"/g,'&quot;')})">View</button></td>
+        </tr>`).join('')}</tbody>
+      </table></div>`}
+    </div>
+  </div>`;
+}
+
+// ── Form ──────────────────────────────────────────────────────────────────────
+function renderForm() {
+  if (!can('submit')) return `<div class="page"><div class="alert alert-danger">You don't have permission to create RA entries.</div></div>`;
+  const d = editingRecord||{};
+  const pS=PROB_OPTS.find(o=>o.v===d.prob)?.s||0;
+  const sS=SEV_OPTS.find(o=>o.v===d.sev)?.s||0;
+  const rl=pS*sS; const rrating=rl?rr(rl):'';
+  return `<div class="page">
+    <div class="page-hdr">
+      <div style="display:flex;align-items:center;gap:12px">
+        <button class="btn-icon" onclick="navigate('register')">←</button>
+        <div><h1 class="page-title">${d.id?'Edit RA Entry':'New RA Entry'}</h1><p class="page-sub">Saves directly to shared database</p></div>
+      </div>
+      <div style="display:flex;gap:10px">
+        <button class="btn btn-secondary" onclick="submitForm('Draft')">Save Draft</button>
+        <button class="btn btn-primary" onclick="submitForm('Submitted')">Submit for Review</button>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-hdr"><span class="card-title">1 — Identification</span></div>
+      <div class="card-body"><div class="form-grid">
+        <div class="field"><label>Role Tab <span class="req">*</span></label><select name="roleTab"><option value="">Select…</option>${ROLE_TABS.map(r=>`<option value="${r}" ${d.roleTab===r?'selected':''}>${r}</option>`).join('')}</select></div>
+        <div class="field"><label>Hazard Category <span class="req">*</span></label><select name="hazardCat"><option value="">Select…</option>${HAZARD_CATS.map(c=>`<option value="${c}" ${d.hazardCat===c?'selected':''}>${c}</option>`).join('')}</select></div>
+        <div class="field span2"><label>Hazard Name <span class="req">*</span></label><input type="text" name="hazard" value="${esc(d.hazard||'')}" placeholder="Specific hazard — minimum 5 words"></div>
+        <div class="field span2"><label>Cause <span class="req">*</span></label><textarea name="cause" rows="3" placeholder="What causes this hazard? Be specific.">${esc(d.cause||'')}</textarea></div>
+        <div class="field span2"><label>Effect <span class="req">*</span></label><textarea name="effect" rows="2" placeholder="e.g. team member injury; loss of operations">${esc(d.effect||'')}</textarea></div>
+      </div></div>
+    </div>
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-hdr"><span class="card-title">2 — Risk Rating</span></div>
+      <div class="card-body">
+        <div class="form-grid">
+          <div class="field"><label>Probability <span class="req">*</span></label><select name="prob" onchange="updateRiskCalc()">${PROB_OPTS.map(o=>`<option value="${o.v}" ${d.prob===o.v?'selected':''}>${o.v}</option>`).join('')}</select></div>
+          <div class="field"><label>Severity <span class="req">*</span></label><select name="sev" onchange="updateRiskCalc()">${SEV_OPTS.map(o=>`<option value="${o.v}" ${d.sev===o.v?'selected':''}>${o.v}</option>`).join('')}</select></div>
+        </div>
+        <div id="risk-calc" class="risk-calc" style="${rl?'':'display:none'};margin-top:16px">
+          <div><div class="risk-score ${rrating.toLowerCase()}" id="risk-score">${rl||'--'}</div><div class="risk-formula" id="risk-formula">${pS} × ${sS} = ${rl} → <strong>${rrating}</strong></div></div>
+          <div style="margin-left:auto"><span id="risk-badge" class="badge badge-${rrating.toLowerCase()}" style="font-size:13px;padding:6px 14px">${rrating} Risk</span></div>
+        </div>
+        <div class="form-grid" style="margin-top:16px">
+          <div class="field"><label>Residual Risk Level <span class="req">*</span></label><select name="residual"><option value="">Select…</option>${RESIDUAL_OPTS.map(o=>`<option value="${o}" ${d.residual===o?'selected':''}>${o}</option>`).join('')}</select></div>
+          <div class="field"><label>Acceptable? <span class="req">*</span></label><select name="acceptable"><option value="Yes" ${d.acceptable!=='No'?'selected':''}>Yes</option><option value="No" ${d.acceptable==='No'?'selected':''}>No</option></select></div>
+          <div class="field"><label>Review Date</label><input type="date" name="reviewDate" value="${d.reviewDate||new Date().toISOString().slice(0,10)}"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-hdr"><span class="card-title">3 — Controls</span></div>
+      <div class="card-body"><div class="form-grid full">
+        <div class="field"><label>Engineering Controls <span class="req">*</span></label><textarea name="controlEng" rows="2" placeholder="Physical/design controls — or 'N/A'">${esc(d.controlEng||'')}</textarea></div>
+        <div class="field"><label>Administrative Controls <span class="req">*</span></label><textarea name="controlAdmin" rows="2" placeholder="Policies, training — or 'N/A'">${esc(d.controlAdmin||'')}</textarea></div>
+        <div class="field"><label>PPE Controls <span class="req">*</span></label><textarea name="controlPPE" rows="2" placeholder="Protective equipment — or 'N/A'">${esc(d.controlPPE||'')}</textarea></div>
+        <div class="field"><label>Control Owner(s)</label><input type="text" name="controlOwner" value="${esc(d.controlOwner||'')}" placeholder="e.g. Technical Manager; Supervisors"></div>
+      </div></div>
+    </div>
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-hdr"><span class="card-title">4 — Additional Information</span></div>
+      <div class="card-body"><div class="form-grid full">
+        <div class="field"><label>Comments</label><textarea name="comments" rows="3" placeholder="Additional context, corrective action plan">${esc(d.comments||'')}</textarea></div>
+        <div class="field"><label>Program Alignment</label><input type="text" name="programAlignment" value="${esc(d.programAlignment||'')}" placeholder="e.g. Fall Protection Plan"></div>
+        <div class="field"><label>Related Incidents</label><input type="text" name="relatedIncidents" value="${esc(d.relatedIncidents||'')}" placeholder="e.g. INC-2026-042"></div>
+      </div></div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:10px;padding-bottom:32px">
+      <button class="btn btn-secondary" onclick="navigate('register')">Cancel</button>
+      <button class="btn btn-secondary" onclick="submitForm('Draft')">Save Draft</button>
+      <button class="btn btn-primary" onclick="submitForm('Submitted')">Submit for Review</button>
+    </div>
+  </div>`;
+}
+
+// ── Detail ────────────────────────────────────────────────────────────────────
+function renderDetail() {
+  const r = selectedRecord; if(!r) return '<div class="page"><p>Not found.</p></div>';
+  const flow = FLOW[r.status];
+  const canAct = flow && can(flow.need);
+  const canEdit = can('submit') && (r.status==='Draft'||r.status==='Returned - Needs Revision'||can('admin'));
+  const history = r.history||[];
+  const steps = ['Draft','Submitted','Tech Review','Ops Review','Final Review','Approved'];
+  const idxMap = {'Draft':0,'Submitted':1,'Under Technical Review':2,'Under Operational Review':3,'Under Final Review':4,'Approved':5};
+  const idx = idxMap[r.status]??0;
+
+  return `<div class="page">
+    <div class="page-hdr">
+      <div style="display:flex;align-items:center;gap:12px">
+        <button class="btn-icon" onclick="navigate('register')">←</button>
+        <div><h1 class="page-title">${esc(r.hazard||'')}</h1><p class="page-sub">${esc(r.roleTab||'')} · ${esc(r.hazardCat||'')} · By ${esc(r.createdByName||r.createdBy||'')}</p></div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center">
+        ${r.riskLevel?`<span class="badge badge-${(r.riskRating||'').toLowerCase()}" style="font-size:13px;padding:6px 14px">${r.riskRating} Risk · ${r.riskLevel}</span>`:''}
+        <span class="badge ${sbadge(r.status)}" style="font-size:13px;padding:6px 14px">${r.status||''}</span>
+        ${canEdit?`<button class="btn btn-secondary btn-sm" onclick="editRec()">Edit</button>`:''}
+      </div>
+    </div>
+    ${r.acceptable==='No'?`<div class="alert alert-danger">⚠ <strong>Not Acceptable.</strong> Corrective action must be documented before approval.</div>`:''}
+
+    <div class="flow-wrap">${steps.map((s,i)=>{
+      const done=i<idx||(r.status==='Approved');
+      const active=i===idx&&r.status!=='Approved';
+      const ret=r.status==='Returned - Needs Revision'&&i===1;
+      return `<div class="flow-step"><div class="flow-dot ${done?'done':''} ${active?'active':''} ${ret?'returned':''}">${done?'✓':ret?'!':i+1}</div><div class="flow-lbl ${active?'active':''} ${done?'done':''}">${s}</div></div>${i<steps.length-1?'<div class="flow-line"></div>':''}`;
+    }).join('')}</div>
+
+    <div class="two-col" style="margin-top:20px">
+      <div class="card">
+        <div class="card-hdr"><span class="card-title">Hazard Details</span></div>
+        <div class="card-body">
+          ${[['Role Tab',r.roleTab],['Hazard Category',r.hazardCat],['Hazard',r.hazard],['Cause',r.cause],['Effect',r.effect],['Review Date',r.reviewDate],['Submitted by',r.createdByName||r.createdBy]].map(([k,v])=>`
+          <div style="margin-bottom:12px">
+            <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--gray-600);margin-bottom:2px">${k}</div>
+            <div style="font-size:13px">${esc(v||'—')}</div>
+          </div>`).join('')}
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:20px">
+        <div class="card">
+          <div class="card-hdr"><span class="card-title">Risk Scoring</span></div>
+          <div class="card-body">
+            ${r.riskLevel?`<div class="risk-calc" style="margin-bottom:16px">
+              <div><div class="risk-score ${rr(r.riskLevel).toLowerCase()}">${r.riskLevel}</div><div class="risk-formula">${PROB_OPTS.find(o=>o.v===r.prob)?.s||0} × ${SEV_OPTS.find(o=>o.v===r.sev)?.s||0}</div></div>
+              <div style="margin-left:auto;text-align:right;font-size:12px;display:flex;flex-direction:column;gap:4px">
+                <div>Probability: <strong>${esc(r.prob||'')}</strong></div>
+                <div>Severity: <strong>${esc(r.sev||'')}</strong></div>
+                <div>Residual: <strong>${esc(r.residual||'')}</strong></div>
+              </div>
+            </div>`:''}
+            <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px"><span style="color:var(--gray-600)">Acceptable</span><span class="badge ${r.acceptable==='No'?'badge-returned':'badge-approved'}">${r.acceptable||'Yes'}</span></div>
+            ${r.comments?`<div style="font-size:12px;background:var(--gray-50);padding:10px 12px;border-radius:6px;border:1px solid var(--gray-200)">${esc(r.comments)}</div>`:''}
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span class="card-title">Controls</span></div>
+          <div class="card-body">
+            ${[['Engineering',r.controlEng],['Administrative',r.controlAdmin],['PPE',r.controlPPE],['Owner',r.controlOwner]].map(([k,v])=>`
+            <div style="padding:10px 12px;background:var(--gray-50);border-radius:6px;border:1px solid var(--gray-200);margin-bottom:8px">
+              <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--gray-600);margin-bottom:4px">${k}</div>
+              <div style="font-size:12px;line-height:1.6">${esc(v||'—')}</div>
+            </div>`).join('')}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    ${canAct?`<div class="card" style="margin-top:20px;border-top:3px solid var(--sp-blue)">
+      <div class="card-hdr">
+        <span class="card-title">Your Approval Action</span>
+        <span class="badge" style="background:${ROLES[userRole]?.badge}20;color:${ROLES[userRole]?.badge}">${ROLES[userRole]?.label}</span>
+      </div>
+      <div class="card-body">
+        <div class="alert alert-info" style="margin-bottom:16px">You are the <strong>${ROLES[userRole]?.label}</strong> for this stage. Your action will move this record to: <strong>${flow.next}</strong></div>
+        <div class="field" style="margin-bottom:16px"><label>Review Comments <span class="req">*</span></label><textarea id="approval-comments" rows="4" placeholder="Document your review findings. Required before approving or returning."></textarea></div>
+        <div style="display:flex;gap:10px">
+          <button class="btn btn-primary" onclick="approveAction('${r.id}','${flow.next}')">✓ ${flow.label}</button>
+          <button class="btn btn-danger" onclick="approveAction('${r.id}','Returned - Needs Revision')">✕ Return for Revision</button>
+        </div>
+      </div>
+    </div>`:''}
+
+    ${history.length>0?`<div class="card" style="margin-top:20px">
+      <div class="card-hdr"><span class="card-title">Approval History</span></div>
+      <div class="card-body">
+        ${[...history].reverse().map(h=>`<div style="border-left:3px solid var(--gray-200);padding-left:14px;margin-bottom:16px">
+          <div style="font-size:11px;color:var(--gray-600);margin-bottom:4px">${h.at?.slice(0,10)||''} · ${esc(h.byName||h.by||'')}</div>
+          <div style="font-weight:600;font-size:13px;margin-bottom:4px">${esc(h.status||'')}</div>
+          <div style="font-size:12px;color:var(--gray-700)">${esc(h.comments||'')}</div>
+        </div>`).join('')}
+      </div>
+    </div>`:''}
+  </div>`;
+}
+
+// ── Review ────────────────────────────────────────────────────────────────────
+function renderReview() {
+  const myQ = records.filter(r=>{const f=FLOW[r.status];return f&&can(f.need);});
+  const returned = records.filter(r=>r.status==='Returned - Needs Revision');
+  return `<div class="page">
+    <div class="page-hdr"><div><h1 class="page-title">Review Queue</h1><p class="page-sub">Items awaiting your approval action as <strong>${ROLES[userRole]?.label}</strong></p></div></div>
+    ${myQ.length===0?`<div class="alert alert-success">✓ No items in your queue right now.</div>`:`
+    <div style="display:flex;flex-direction:column;gap:12px;margin-bottom:24px">
+      ${myQ.map(r=>`<div class="card" style="cursor:pointer" onclick="navigate('detail',${JSON.stringify(r).replace(/"/g,'&quot;')})">
+        <div class="card-body" style="display:flex;align-items:center;gap:16px">
+          <div style="flex:1">
+            <div style="display:flex;gap:10px;margin-bottom:6px;align-items:center">
+              <span style="font-weight:600">${esc(r.hazard||'')}</span>
+              <span class="badge badge-${(r.riskRating||'').toLowerCase()}">${r.riskRating||''}</span>
+              <span class="badge ${sbadge(r.status)}">${sshort(r.status)}</span>
+            </div>
+            <div style="font-size:12px;color:var(--gray-600)">Role: <strong>${esc(r.roleTab||'')}</strong> · By: <strong>${esc(r.createdByName||r.createdBy||'')}</strong></div>
+          </div>
+          <button class="btn btn-primary btn-sm">Review Now →</button>
+        </div>
+      </div>`).join('')}
+    </div>`}
+    ${returned.length>0&&can('submit')?`
+    <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--gray-600);margin-bottom:12px">Returned to Submitter (${returned.length})</div>
+    ${returned.map(r=>`<div class="card" style="border-left:3px solid var(--red);margin-bottom:12px;cursor:pointer" onclick="navigate('detail',${JSON.stringify(r).replace(/"/g,'&quot;')})">
+      <div class="card-body" style="display:flex;align-items:center;gap:16px">
+        <div style="flex:1"><div style="font-weight:600">${esc(r.hazard||'')}</div><div style="font-size:12px;color:var(--gray-600)">${esc(r.roleTab||'')}</div></div>
+        <button class="btn btn-secondary btn-sm">Edit & Resubmit</button>
+      </div>
+    </div>`).join('')}`:''}
+  </div>`;
+}
+
+// ── Stale ─────────────────────────────────────────────────────────────────────
+function renderStale() {
+  const stale=records.filter(r=>r.reviewDate&&(Date.now()-new Date(r.reviewDate))/86400000>365).sort((a,b)=>new Date(a.reviewDate)-new Date(b.reviewDate));
+  return `<div class="page">
+    <div class="page-hdr"><div><h1 class="page-title">Stale Review Alerts</h1><p class="page-sub">Records not reviewed in over 12 months</p></div></div>
+    ${stale.length===0?`<div class="alert alert-success">✓ All records within annual review window.</div>`:`
+    <div class="card"><div class="table-wrap"><table>
+      <thead><tr><th>Role Tab</th><th>Hazard</th><th>Last Reviewed</th><th>Days Overdue</th><th></th></tr></thead>
+      <tbody>${stale.map(r=>{const days=Math.round((Date.now()-new Date(r.reviewDate))/86400000);return `<tr>
+        <td>${esc(r.roleTab||'')}</td><td><strong>${esc((r.hazard||'').slice(0,45))}</strong></td>
+        <td class="mono text-muted">${r.reviewDate}</td>
+        <td><span class="badge ${days>730?'badge-returned':'badge-ops'}">${days} days</span></td>
+        <td><button class="btn btn-secondary btn-sm" onclick="navigate('detail',${JSON.stringify(r).replace(/"/g,'&quot;')})">View</button></td>
+      </tr>`;}).join('')}</tbody>
+    </table></div></div>`}
+  </div>`;
+}
+
+// ── Admin ─────────────────────────────────────────────────────────────────────
+function renderAdmin() {
+  if (!can('manage_users')) return `<div class="page"><div class="alert alert-danger">Admin access required.</div></div>`;
+  return `<div class="page">
+    <div class="page-hdr"><div><h1 class="page-title">Admin Panel</h1><p class="page-sub">Manage users and role assignments</p></div></div>
+
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-hdr"><span class="card-title">Role Levels</span></div>
+      <div class="card-body">
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">
+          ${Object.entries(ROLES).map(([key,role])=>`<div style="padding:14px;border-radius:8px;border:1px solid var(--gray-200);background:var(--gray-50)">
+            <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:${role.badge};margin-bottom:6px">${key.toUpperCase()}</div>
+            <div style="font-weight:600;font-size:13px;margin-bottom:8px">${role.label}</div>
+            <div style="font-size:11px;color:var(--gray-600)">${role.can.join(', ')}</div>
+          </div>`).join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr"><span class="card-title">User Management</span><span class="text-muted text-sm">${allUsers.length} users</span></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Name</th><th>Email</th><th>Current Role</th><th>Change Role</th><th>Actions</th></tr></thead>
+        <tbody>${allUsers.map(u=>`<tr>
+          <td><strong>${esc(u.name||'')}</strong></td>
+          <td class="text-muted text-sm">${esc(u.email||'')}</td>
+          <td><span class="badge" style="background:${ROLES[u.role]?.badge}20;color:${ROLES[u.role]?.badge}">${ROLES[u.role]?.label||u.role}</span></td>
+          <td>
+            <select id="role-${u.uid}" style="width:auto;padding:4px 8px;font-size:12px">
+              ${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${u.role===k?'selected':''}>${v.label}</option>`).join('')}
+            </select>
+          </td>
+          <td style="display:flex;gap:6px">
+            <button class="btn btn-secondary btn-sm" onclick="saveRole('${u.uid}','${esc(u.name||'')}')">Save Role</button>
+            <button class="btn btn-secondary btn-sm" onclick="resetPwd('${esc(u.email||'')}')">Reset Password</button>
+          </td>
+        </tr>`).join('')}
+        </tbody>
+      </table></div>
+    </div>
+  </div>`;
+}
+
+// ── Form submit ───────────────────────────────────────────────────────────────
+async function submitForm(status) {
+  const g = name => document.querySelector(`[name="${name}"]`)?.value?.trim()||'';
+  const hazard=g('hazard'),cause=g('cause'),effect=g('effect'),roleTab=g('roleTab'),hazardCat=g('hazardCat'),prob=g('prob'),sev=g('sev'),controlEng=g('controlEng'),controlAdmin=g('controlAdmin'),controlPPE=g('controlPPE');
+  if (status==='Submitted') {
+    const errs=[];
+    if(!roleTab) errs.push('Role Tab'); if(!hazardCat) errs.push('Hazard Category');
+    if(!hazard||hazard.length<5) errs.push('Hazard (min 5 chars)'); if(!cause||cause.length<10) errs.push('Cause (min 10 chars)');
+    if(!effect) errs.push('Effect'); if(!prob) errs.push('Probability'); if(!sev) errs.push('Severity');
+    if(!controlEng) errs.push('Engineering Controls'); if(!controlAdmin) errs.push('Admin Controls'); if(!controlPPE) errs.push('PPE Controls');
+    if(errs.length){toast('Please fill in: '+errs.join(', '),'error');return;}
+  }
+  const pS=PROB_OPTS.find(o=>o.v===prob)?.s||0, sS=SEV_OPTS.find(o=>o.v===sev)?.s||0, rl=pS*sS;
+  const data={roleTab,hazardCat,hazard,cause,effect,prob,sev,riskLevel:rl,riskRating:rl?rr(rl):'',controlEng,controlAdmin,controlPPE,controlOwner:g('controlOwner'),residual:g('residual'),acceptable:g('acceptable'),comments:g('comments'),reviewDate:g('reviewDate'),programAlignment:g('programAlignment'),relatedIncidents:g('relatedIncidents'),status,history:editingRecord?.history||[]};
+  try { await saveRecord(data, editingRecord?.id||null); toast(status==='Draft'?'Draft saved!':'Submitted for review!','success'); editingRecord=null; navigate('register'); }
+  catch(e){toast('Save failed: '+e.message,'error');}
+}
+
+async function approveAction(id, newStatus) {
+  const comments=document.getElementById('approval-comments')?.value?.trim();
+  if(!comments){toast('Comments required before taking action','error');return;}
+  try { await doApprove(id,newStatus,comments); toast(`Updated: ${newStatus}`,'success'); navigate('review'); }
+  catch(e){toast('Failed: '+e.message,'error');}
+}
+
+async function saveRole(uid, currentName) {
+  const role=document.getElementById('role-'+uid)?.value;
+  if(!role) return;
+  try { await updateUserRole(uid,role,currentName); toast('Role updated!','success'); }
+  catch(e){toast('Failed: '+e.message,'error');}
+}
+
+async function resetPwd(email) {
+  try { await sendReset(email); toast(`Password reset email sent to ${email}`,'success'); }
+  catch(e){toast('Failed: '+e.message,'error');}
+}
+
+function editRec() { editingRecord=selectedRecord; navigate('form'); }
+
+function updateRiskCalc() {
+  const prob=document.querySelector('[name="prob"]')?.value;
+  const sev=document.querySelector('[name="sev"]')?.value;
+  const pS=PROB_OPTS.find(o=>o.v===prob)?.s||0, sS=SEV_OPTS.find(o=>o.v===sev)?.s||0, rl=pS*sS, rrating=rl?rr(rl):'';
+  const calc=document.getElementById('risk-calc');
+  if(!calc) return;
+  if(rl){
+    calc.style.display='flex';
+    document.getElementById('risk-score').textContent=rl; document.getElementById('risk-score').className=`risk-score ${rrating.toLowerCase()}`;
+    document.getElementById('risk-formula').innerHTML=`${pS} × ${sS} = ${rl} → <strong>${rrating}</strong>`;
+    document.getElementById('risk-badge').textContent=`${rrating} Risk`; document.getElementById('risk-badge').className=`badge badge-${rrating.toLowerCase()}`;
+  } else { calc.style.display='none'; }
+}
+
+// ── Login/out ─────────────────────────────────────────────────────────────────
+function showLogin() { document.getElementById('app-shell').style.display='none'; document.getElementById('login-screen').style.display='flex'; }
+function showApp() {
+  document.getElementById('login-screen').style.display='none'; document.getElementById('app-shell').style.display='flex';
+  // Update user display
+  const name = userProfile.name || currentUser?.email || '';
+  const el = document.getElementById('user-name'); if(el) el.textContent=name;
+  const av = document.getElementById('user-avatar'); if(av) av.textContent=name.slice(0,2).toUpperCase();
+  // Show admin nav if admin
+  const adminNav = document.getElementById('nav-admin-wrap');
+  if(adminNav) adminNav.style.display = can('manage_users') ? '' : 'none';
+  // Show role badge
+  const rb = document.getElementById('user-role-badge');
+  if(rb){ rb.textContent=ROLES[userRole]?.label||userRole; rb.style.background=ROLES[userRole]?.badge+'20'; rb.style.color=ROLES[userRole]?.badge; }
+  navigate('dashboard');
+}
+
+window.handleLogin = async function() {
+  const email=document.getElementById('login-email').value, pw=document.getElementById('login-password').value;
+  const err=document.getElementById('login-error'); err.textContent='';
+  try { await signInWithEmailAndPassword(auth,email,pw); }
+  catch(e){ err.textContent='Invalid email or password.'; }
+};
+window.handleForgotPassword = async function() {
+  const email=document.getElementById('login-email').value;
+  if(!email){document.getElementById('login-error').textContent='Enter your email first.';return;}
+  try { await sendPasswordResetEmail(auth,email); document.getElementById('login-error').style.color='var(--green)'; document.getElementById('login-error').textContent='Password reset email sent!'; }
+  catch(e){document.getElementById('login-error').textContent='Could not send reset email.';}
+};
+window.handleSignOut = async function() { await signOut(auth); };
+window.navigate=navigate; window.renderView=renderView; window.submitForm=submitForm;
+window.approveAction=approveAction; window.editRec=editRec; window.updateRiskCalc=updateRiskCalc;
+window.saveRole=saveRole; window.resetPwd=resetPwd;
+
+function toast(msg,type='info'){const w=document.getElementById('toast-wrap');if(!w)return;const t=document.createElement('div');t.className=`toast ${type}`;t.textContent=msg;w.appendChild(t);setTimeout(()=>t.remove(),4000);}
+window.toast=toast;
+</script>
+
+<style>
+:root{--sp-blue:#0078D4;--sp-blue-dk:#005A9E;--sp-blue-lt:#EFF6FC;--green:#107C10;--green-lt:#DFF6DD;--amber:#C47B00;--amber-lt:#FFF4CE;--red:#A4262C;--red-lt:#FDE7E9;--gray-50:#F8F9FA;--gray-100:#F3F2F1;--gray-200:#EDEBE9;--gray-300:#D2D0CE;--gray-400:#C8C6C4;--gray-600:#605E5C;--gray-700:#3B3A39;--gray-900:#201F1E;--white:#FFFFFF;--shadow-sm:0 1px 3px rgba(0,0,0,.08);--shadow-md:0 4px 12px rgba(0,0,0,.1);--radius:6px;--radius-lg:10px;--nav-w:230px;--hdr-h:56px;--font:'DM Sans',sans-serif;--mono:'DM Mono',monospace;}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;font-family:var(--font);font-size:14px;line-height:1.5;color:var(--gray-900);background:var(--gray-50);}
+#app-shell{display:flex;flex-direction:column;height:100vh;overflow:hidden;}
+.topbar{height:var(--hdr-h);background:var(--sp-blue);display:flex;align-items:center;padding:0 20px;gap:16px;flex-shrink:0;}
+.topbar-logo{display:flex;align-items:center;gap:10px;color:white;font-weight:600;font-size:15px;}
+.topbar-sep{width:1px;height:24px;background:rgba(255,255,255,.25);}
+.topbar-title{color:rgba(255,255,255,.85);font-size:13px;}
+.topbar-right{margin-left:auto;display:flex;align-items:center;gap:12px;}
+.topbar-user{display:flex;align-items:center;gap:8px;color:white;font-size:13px;}
+.avatar{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:white;}
+.body-wrap{display:flex;flex:1;overflow:hidden;}
+.sidebar{width:var(--nav-w);background:var(--white);border-right:1px solid var(--gray-200);display:flex;flex-direction:column;flex-shrink:0;overflow-y:auto;}
+.nav-section{padding:12px 0 4px;}
+.nav-label{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--gray-600);padding:0 16px 6px;}
+.nav-item{display:flex;align-items:center;gap:10px;padding:9px 16px;cursor:pointer;color:var(--gray-700);font-size:13px;border:none;background:none;width:100%;text-align:left;position:relative;transition:background .12s;}
+.nav-item:hover{background:var(--gray-100);}
+.nav-item.active{background:var(--sp-blue-lt);color:var(--sp-blue);font-weight:500;}
+.nav-item.active::before{content:'';position:absolute;left:0;top:4px;bottom:4px;width:3px;background:var(--sp-blue);border-radius:0 2px 2px 0;}
+.nav-badge{margin-left:auto;background:var(--red);color:white;font-size:10px;font-weight:600;padding:1px 6px;border-radius:10px;}
+.nav-badge.amber{background:var(--amber);}
+.nav-footer{margin-top:auto;padding:16px;border-top:1px solid var(--gray-100);font-size:11px;color:var(--gray-600);line-height:1.6;}
+.main{flex:1;overflow-y:auto;background:var(--gray-50);}
+#login-screen{display:none;align-items:center;justify-content:center;height:100vh;background:var(--gray-50);}
+.login-card{background:white;border:1px solid var(--gray-200);border-radius:var(--radius-lg);padding:40px 48px;text-align:center;box-shadow:var(--shadow-md);max-width:420px;width:100%;}
+.login-logo{width:56px;height:56px;background:var(--sp-blue);border-radius:14px;display:flex;align-items:center;justify-content:center;margin:0 auto 20px;font-size:24px;}
+.login-field{margin-bottom:14px;text-align:left;}
+.login-field label{font-size:12px;font-weight:500;color:var(--gray-700);display:block;margin-bottom:4px;}
+.login-field input{width:100%;padding:10px 12px;border:1px solid var(--gray-300);border-radius:var(--radius);font-family:var(--font);font-size:13px;}
+.login-error{font-size:12px;min-height:16px;margin-bottom:12px;color:var(--red);}
+.page{padding:28px 32px;max-width:1200px;}
+.page-hdr{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:24px;gap:16px;}
+.page-title{font-size:22px;font-weight:600;letter-spacing:-.02em;}
+.page-sub{font-size:13px;color:var(--gray-600);margin-top:3px;}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:var(--radius);font-family:var(--font);font-size:13px;font-weight:500;cursor:pointer;border:none;transition:all .12s;}
+.btn-primary{background:var(--sp-blue);color:white;}.btn-primary:hover{background:var(--sp-blue-dk);}
+.btn-secondary{background:var(--white);color:var(--gray-700);border:1px solid var(--gray-300);}.btn-secondary:hover{background:var(--gray-100);}
+.btn-danger{background:var(--red-lt);color:var(--red);border:1px solid rgba(164,38,44,.2);}
+.btn-sm{padding:5px 12px;font-size:12px;}
+.btn-icon{padding:8px;border-radius:var(--radius);background:none;border:none;cursor:pointer;color:var(--gray-600);font-size:16px;transition:background .12s;}.btn-icon:hover{background:var(--gray-100);}
+.card{background:var(--white);border:1px solid var(--gray-200);border-radius:var(--radius-lg);box-shadow:var(--shadow-sm);}
+.card-hdr{padding:16px 20px 12px;border-bottom:1px solid var(--gray-100);display:flex;align-items:center;justify-content:space-between;}
+.card-title{font-size:14px;font-weight:600;}
+.card-body{padding:20px;}
+.metrics-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:24px;}
+.metric-card{background:var(--white);border:1px solid var(--gray-200);border-radius:var(--radius-lg);padding:16px 20px;}
+.metric-label{font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.06em;color:var(--gray-600);margin-bottom:8px;}
+.metric-value{font-size:28px;font-weight:600;letter-spacing:-.03em;line-height:1;}
+.metric-sub{font-size:12px;color:var(--gray-600);margin-top:4px;}
+.metric-card.info{border-left:3px solid var(--sp-blue);}.metric-card.warning{border-left:3px solid var(--amber);}.metric-card.danger{border-left:3px solid var(--red);}.metric-card.success{border-left:3px solid var(--green);}
+.badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:12px;font-size:11px;font-weight:500;}
+.badge-draft{background:var(--gray-100);color:var(--gray-600);}.badge-review{background:#EFF6FC;color:#0078D4;}.badge-ops{background:var(--amber-lt);color:var(--amber);}.badge-final{background:#F3E5F5;color:#7B1FA2;}.badge-approved{background:var(--green-lt);color:var(--green);}.badge-returned{background:var(--red-lt);color:var(--red);}.badge-high{background:var(--red-lt);color:var(--red);}.badge-medium{background:var(--amber-lt);color:var(--amber);}.badge-low{background:var(--green-lt);color:var(--green);}
+.table-wrap{overflow-x:auto;}
+table{width:100%;border-collapse:collapse;font-size:13px;}
+th{text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--gray-600);padding:10px 16px;background:var(--gray-50);border-bottom:1px solid var(--gray-200);}
+td{padding:12px 16px;border-bottom:1px solid var(--gray-100);color:var(--gray-700);vertical-align:middle;}
+tr:last-child td{border-bottom:none;}tr:hover td{background:var(--gray-50);}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;}.form-grid.full{grid-template-columns:1fr;}
+.field{display:flex;flex-direction:column;gap:5px;}.field.span2{grid-column:span 2;}
+label{font-size:12px;font-weight:500;color:var(--gray-700);}.req{color:var(--red);}
+input[type=text],input[type=date],input[type=email],input[type=password],select,textarea{font-family:var(--font);font-size:13px;color:var(--gray-900);background:var(--white);border:1px solid var(--gray-300);border-radius:var(--radius);padding:8px 12px;width:100%;transition:border-color .12s;}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--sp-blue);box-shadow:0 0 0 2px rgba(0,120,212,.12);}
+textarea{resize:vertical;min-height:80px;}
+.risk-calc{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:var(--radius);background:var(--gray-50);border:1px solid var(--gray-200);}
+.risk-score{font-size:28px;font-weight:700;font-family:var(--mono);}.risk-score.high{color:var(--red);}.risk-score.medium{color:var(--amber);}.risk-score.low{color:var(--green);}
+.risk-formula{font-size:12px;color:var(--gray-600);font-family:var(--mono);}
+.flow-wrap{display:flex;align-items:center;padding:20px;background:var(--white);border:1px solid var(--gray-200);border-radius:var(--radius-lg);}
+.flow-step{display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;}
+.flow-line{flex:0.5;height:2px;background:var(--gray-200);margin-bottom:20px;}
+.flow-dot{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;border:2px solid var(--gray-300);background:var(--white);color:var(--gray-400);}
+.flow-dot.done{background:var(--green);border-color:var(--green);color:white;}.flow-dot.active{background:var(--sp-blue);border-color:var(--sp-blue);color:white;box-shadow:0 0 0 4px rgba(0,120,212,.15);}.flow-dot.returned{background:var(--red);border-color:var(--red);color:white;}
+.flow-lbl{font-size:11px;color:var(--gray-600);text-align:center;font-weight:500;}.flow-lbl.active{color:var(--sp-blue);font-weight:600;}.flow-lbl.done{color:var(--green);}
+.alert{padding:12px 16px;border-radius:var(--radius);font-size:13px;display:flex;gap:10px;align-items:flex-start;margin-bottom:16px;}
+.alert-warn{background:var(--amber-lt);border:1px solid rgba(196,123,0,.2);color:#5C3D00;}.alert-info{background:var(--sp-blue-lt);border:1px solid rgba(0,120,212,.2);color:#003B70;}.alert-success{background:var(--green-lt);border:1px solid rgba(16,124,16,.2);color:#054C05;}.alert-danger{background:var(--red-lt);border:1px solid rgba(164,38,44,.2);color:#5C0A0D;}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:20px;}
+.filter-bar{display:flex;gap:10px;align-items:center;margin-bottom:20px;flex-wrap:wrap;}.filter-bar select{width:auto;}
+.text-muted{color:var(--gray-600);}.text-sm{font-size:12px;}.fw-600{font-weight:600;}.mono{font-family:var(--mono);font-size:12px;}
+.empty{padding:40px 20px;text-align:center;color:var(--gray-600);}
+#toast-wrap{position:fixed;bottom:24px;right:24px;z-index:9999;display:flex;flex-direction:column;gap:8px;}
+.toast{background:var(--gray-900);color:white;padding:12px 18px;border-radius:var(--radius-lg);font-size:13px;box-shadow:var(--shadow-md);max-width:360px;animation:slideUp .2s ease;}
+.toast.success{background:var(--green);}.toast.error{background:var(--red);}.toast.info{background:var(--sp-blue);}
+@keyframes slideUp{from{transform:translateY(16px);opacity:0}to{transform:translateY(0);opacity:1}}
+::-webkit-scrollbar{width:6px;height:6px;}::-webkit-scrollbar-thumb{background:var(--gray-300);border-radius:3px;}
+</style>
+</head>
+<body>
+
+<div id="login-screen" style="display:flex">
+  <div class="login-card">
+    <div class="login-logo">🛡️</div>
+    <div style="font-size:20px;font-weight:600;margin-bottom:4px">FlyOver Canada</div>
+    <div style="font-size:15px;font-weight:600;margin-bottom:6px">Risk Assessment System</div>
+    <div style="font-size:13px;color:var(--gray-600);margin-bottom:24px">Sign in with your FOC account</div>
+    <div class="login-field"><label>Email</label><input type="email" id="login-email" placeholder="you@experiencefly.com" onkeydown="if(event.key==='Enter')handleLogin()"></div>
+    <div class="login-field"><label>Password</label><input type="password" id="login-password" placeholder="••••••••" onkeydown="if(event.key==='Enter')handleLogin()"></div>
+    <div id="login-error" class="login-error"></div>
+    <button class="btn btn-primary" style="width:100%;justify-content:center;padding:12px;margin-bottom:12px" onclick="handleLogin()">Sign In</button>
+    <button class="btn btn-secondary" style="width:100%;justify-content:center;font-size:12px" onclick="handleForgotPassword()">Forgot password? Send reset email</button>
+    <div style="margin-top:16px;font-size:11px;color:var(--gray-600)">FOC-SOP-HS-001 · Contact Jose Alonzo for access</div>
+  </div>
+</div>
+
+<div id="app-shell" style="display:none;flex-direction:column;height:100vh;overflow:hidden">
+  <header class="topbar">
+    <div class="topbar-logo">🛡️ <span>FlyOver Canada</span></div>
+    <div class="topbar-sep"></div>
+    <span class="topbar-title">Risk Assessment System</span>
+    <div class="topbar-right">
+      <span style="font-size:11px;background:rgba(16,124,16,.3);color:#DFF6DD;padding:3px 10px;border-radius:10px;font-weight:500">● Live</span>
+      <span id="user-role-badge" class="badge" style="font-size:11px"></span>
+      <div class="topbar-user"><div class="avatar" id="user-avatar">JA</div><span id="user-name">Loading…</span></div>
+      <button class="btn-icon" onclick="handleSignOut()" title="Sign out" style="color:rgba(255,255,255,.7)">↩</button>
+    </div>
+  </header>
+  <div class="body-wrap">
+    <nav class="sidebar">
+      <div class="nav-section">
+        <div class="nav-label">Navigation</div>
+        <button class="nav-item active" id="nav-dashboard" onclick="navigate('dashboard')">🏠 Dashboard</button>
+        <button class="nav-item" id="nav-form" onclick="navigate('form')">＋ New RA Entry</button>
+        <button class="nav-item" id="nav-register" onclick="navigate('register')">☰ Risk Register</button>
+        <button class="nav-item" id="nav-review" onclick="navigate('review')">✓ Review Queue <span id="badge-review" class="nav-badge" style="display:none">0</span></button>
+        <button class="nav-item" id="nav-stale" onclick="navigate('stale')">🕐 Stale Reviews <span id="badge-stale" class="nav-badge amber" style="display:none">!</span></button>
+      </div>
+      <div id="nav-admin-wrap" style="display:none">
+        <div class="nav-section">
+          <div class="nav-label">Administration</div>
+          <button class="nav-item" id="nav-admin" onclick="navigate('admin')">⚙ User Management</button>
+        </div>
+      </div>
+      <div class="nav-footer">
+        <div style="font-weight:600;color:var(--gray-700);margin-bottom:2px">FOC-SOP-HS-001 v1.0</div>
+        <div style="color:var(--green);font-weight:500">● Live Database</div>
+      </div>
+    </nav>
+    <main class="main" id="main-content"></main>
+  </div>
+</div>
+
+<div id="toast-wrap"></div>
+</body>
+</html>
