@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import { getFirestore, collection, addDoc, updateDoc, doc, onSnapshot, query, orderBy, serverTimestamp, getDoc, setDoc, getDocs } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot, query, orderBy, serverTimestamp, getDoc, setDoc, getDocs } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 
 const firebaseConfig = {
@@ -94,6 +94,10 @@ async function doApprove(id, newStatus, comments) {
 
 async function updateUserRole(uid, role, name) {
   await updateDoc(doc(db,'users',uid), {role, name, updatedBy:currentUser.email, updatedAt:serverTimestamp()});
+}
+
+async function deleteRecord(id) {
+  await deleteDoc(doc(db,'risk_assessments',id));
 }
 
 async function sendReset(email) {
@@ -229,7 +233,7 @@ function renderRegister() {
           <td><span class="badge ${sbadge(r.status)}">${sshort(r.status)}</span></td>
           <td class="text-muted text-sm mono">${r.reviewDate||''}</td>
           <td class="text-muted text-sm">${esc(r.createdByName||r.createdBy||'')}</td>
-          <td><button class="btn btn-secondary btn-sm" onclick="navigate('detail',${JSON.stringify(r).replace(/"/g,'&quot;')})">View</button></td>
+          <td><button class="btn btn-secondary btn-sm" onclick="navigate('detail',${JSON.stringify(r).replace(/"/g,'&quot;')})">View</button>${can('delete')?`<button class="btn btn-sm" style="background:var(--red-lt);color:var(--red);border:1px solid rgba(164,38,44,.2);margin-left:4px" onclick="event.stopPropagation();confirmDelete('${r.id}','${esc((r.hazard||'').slice(0,30))}')">Delete</button>`:''}</td>
         </tr>`).join('')}</tbody>
       </table></div>`}
     </div>
@@ -328,6 +332,7 @@ function renderDetail() {
         ${r.riskLevel?`<span class="badge badge-${(r.riskRating||'').toLowerCase()}" style="font-size:13px;padding:6px 14px">${r.riskRating} Risk · ${r.riskLevel}</span>`:''}
         <span class="badge ${sbadge(r.status)}" style="font-size:13px;padding:6px 14px">${r.status||''}</span>
         ${canEdit?`<button class="btn btn-secondary btn-sm" onclick="editRec()">Edit</button>`:''}
+        ${can('delete')?`<button class="btn btn-sm" style="background:var(--red-lt);color:var(--red);border:1px solid rgba(164,38,44,.2)" onclick="confirmDelete('${r.id}','${esc((r.hazard||'').slice(0,30))}')">🗑 Delete</button>`:''}
       </div>
     </div>
     ${r.acceptable==='No'?`<div class="alert alert-danger">⚠ <strong>Not Acceptable.</strong> Corrective action must be documented before approval.</div>`:''}
@@ -540,6 +545,16 @@ async function resetPwd(email) {
 
 function editRec() { editingRecord=selectedRecord; navigate('form'); }
 
+async function confirmDelete(id, hazardName) {
+  if (!confirm(`Are you sure you want to permanently delete:\n\n"${hazardName}"\n\nThis cannot be undone.`)) return;
+  try {
+    await deleteRecord(id);
+    toast('Record deleted','success');
+    navigate('register');
+  } catch(e) { toast('Delete failed: '+e.message,'error'); }
+}
+window.confirmDelete = confirmDelete;
+
 function updateRiskCalc() {
   const prob=document.querySelector('[name="prob"]')?.value;
   const sev=document.querySelector('[name="sev"]')?.value;
@@ -586,7 +601,7 @@ window.handleForgotPassword = async function() {
 window.handleSignOut = async function() { await signOut(auth); };
 window.navigate=navigate; window.renderView=renderView; window.submitForm=submitForm;
 window.approveAction=approveAction; window.editRec=editRec; window.updateRiskCalc=updateRiskCalc;
-window.saveRole=saveRole; window.resetPwd=resetPwd;
+window.saveRole=saveRole; window.resetPwd=resetPwd; window.deleteRecord=deleteRecord;
 
 function toast(msg,type='info'){const w=document.getElementById('toast-wrap');if(!w)return;const t=document.createElement('div');t.className=`toast ${type}`;t.textContent=msg;w.appendChild(t);setTimeout(()=>t.remove(),4000);}
 window.toast=toast;
